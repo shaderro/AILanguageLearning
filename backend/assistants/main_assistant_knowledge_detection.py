@@ -1,6 +1,9 @@
 import os
 import json
 import inspect
+from backend.assistants.explanation_language import explanation_language_name, explanation_language_contract
+from backend.assistants.lexical_policy import (LEXICAL_POLICY_INSTRUCTIONS, normalize_lexical_item, normalize_context, lexical_identity, serialize_analysis_offsets, language_code)
+from backend.assistants.grammar_title import GRAMMAR_TITLE_INSTRUCTIONS, normalize_title_segments
 print("✅ 当前运行文件：", __file__)
 print("✅ 当前工作目录：", os.getcwd())
 import re
@@ -272,7 +275,7 @@ class _ParagraphKnowledgeAnalyzer(SubAssistant):
             "### 8. B1 preview content: content-language knowledge point → minimal example → UI-language translation → explanation\n"
             "These presentation rules apply only to already selected points: do not add, remove, merge or "
             "rerank points to satisfy them, and never alter source examples, sentence IDs or anchors. "
-            "Use existing fields only; preserve the JSON schema and field meanings.\n"
+            "Preserve existing field meanings; title_segments and the lexical/context policy fields are the supported additions.\n"
             "Titles: for single-word vocab_body use the content-language dictionary lemma (retain useful lexical "
             "information only when needed); for expressions use the complete learnable content-language collocation "
             "with necessary prepositions and case government, e.g. Kontakte knüpfen or bekannt sein für + Akk. "
@@ -292,7 +295,7 @@ class _ParagraphKnowledgeAnalyzer(SubAssistant):
             "grammar commentary, background or a repeated definition. Do not put a translation in explanation.\n"
             "For grammar retain category_label as a short UI-language category, preview_hint as one short hint, "
             "and example_highlights as plain target substrings without ** markers for compatibility; bold formatting must come directly from simple_example, including separately marked discontinuous parts. "
-            "Do not invent new fields for output shapes lacking preview fields.\n"
+            "Apart from title_segments and the lexical/context policy fields, do not invent new fields for output shapes lacking preview fields.\n"
             "explanation must explain ONLY the vocabulary/expression or grammar point itself. Never quote, translate, paraphrase or analyze any source sentence, examples[] or simple_example (simple example sentence). No sentence-specific word roles, inflections, referents or phrases like in this sentence/example or here. Abstract formulas and fixed collocations are allowed, concrete sentence demonstrations are forbidden. Example applications belong only in separate example explanation/context_explanation outputs when supported. Before returning, remove all example commentary; every explanation bullet must stand alone without examples.\n"
             "explanation: concise UI-language newline-separated bullets, each beginning '- '. One fact per "
             "bullet; prefer phrases and +, →, =, ≠, vs. rather than paragraphs. Do not repeat the title, "
@@ -314,9 +317,9 @@ class _ParagraphKnowledgeAnalyzer(SubAssistant):
             "in that sentence. When an anchor repeats, include exact immediately adjacent left_context "
             "and/or right_context that makes the match unique; never choose an occurrence arbitrarily. "
             "Do not return character offsets or token IDs. Return JSON only in this shape: "
-            '{"knowledge_points":[{"kind":"vocab","vocab_body":"...","explanation":"...",'
-            '"simple_example":"",'
-            '"examples":[{"sentence_id":1,"anchors":[{"anchor_text":"...",'
+            '{"knowledge_points":[{"kind":"vocab","lexical_type":"word","selection_basis":"lexical_unit","canonical_form":"...","part_of_speech":null,"sense_key":null,"usage_pattern":null,"vocab_body":"...","explanation":"...",'
+            '"simple_example":"...",'
+            '"examples":[{"sentence_id":1,"context_reason":null,"context_explanation":null,"context_evidence":[],"anchors":[{"anchor_text":"...",'
             '"left_context":"","right_context":""}]}]},'
             '{"kind":"grammar","display_name":"...","explanation":"...",'
             '"simple_example":"...","category_label":"...","preview_hint":"...","example_translation":"...","example_highlights":["..."],'
@@ -325,7 +328,8 @@ class _ParagraphKnowledgeAnalyzer(SubAssistant):
             '[{"anchor_text":"...","left_context":"","right_context":""}]}]}]}. '
             "Return an empty knowledge_points list when no useful points are present."
         )
-        super().__init__(sys_prompt=system_prompt, max_tokens=3000, parse_json=True)
+        system_prompt += GRAMMAR_TITLE_INSTRUCTIONS + LEXICAL_POLICY_INSTRUCTIONS
+        super().__init__(sys_prompt=system_prompt, max_tokens=5000, parse_json=True)
 
     def build_prompt(
         self,
@@ -349,6 +353,26 @@ class _ParagraphKnowledgeAnalyzer(SubAssistant):
         )
 
 
+class _LexicalContextReviewer(SubAssistant):
+    """One approve-only semantic audit per passage, only when context was proposed."""
+    def __init__(self):
+        super().__init__(sys_prompt=(
+            "Audit ONLY whether each proposed lexical context note adds useful information beyond "
+            "the supplied final general explanation AND usage_pattern. Return keep=false for semantic "
+            "repetition, paraphrases, full-sentence translations, routine inflections, unsupported facts "
+            "or unrelated grammar. A valid context_reason alone does not establish value. "
+            "Example: if the explanation already says 'in negated form: not necessarily', a note "
+            "saying 'here nicht unbedingt means not necessarily, a softened negation' adds NOTHING: "
+            "keep=false. Conversely, a non-obvious separated/irregular source form mapped to its lemma "
+            "can add value if that mapping was not already explained. Be conservative. Never add facts, "
+            "rewrite notes, choose new knowledge points or infer types from whitespace. "
+            'Return JSON only: {"decisions":[{"id":"exact supplied ID","keep":false}]}.'
+        ), max_tokens=1200, parse_json=True)
+
+    def build_prompt(self, candidates):
+        return json.dumps({"candidates": candidates}, ensure_ascii=False)
+
+
 class _SentenceKnowledgeAnalyzer(SubAssistant):
     """A sentence-scoped JSON analyzer used only by this isolated assistant copy."""
 
@@ -369,7 +393,7 @@ class _SentenceKnowledgeAnalyzer(SubAssistant):
                 "For each item return vocab_body as the content-language dictionary lemma or complete fixed collocation with necessary preposition/case; keep exact source inflections only in highlights. Return a concise explanation in the requested output language, "
                 "formatted as at most 2 bullets for single words or at most 3 for expressions, as newline-separated short bullets, each beginning '- '. Use phrases/symbols, "
                 "not complete sentences; do not repeat the title or include any source sentence. Keep each "
-                "bullet to about 15 UI-language characters when writing UI-language, except where accuracy needs more. "
+                "bullet to 15 words (or 25 CJK characters), with accuracy taking priority, except where accuracy needs more. "
                 "Include only essential meaning and necessary collocation/usage; do not pad. "
                 "Examples: '- 建立联系、结识人脉'; '- 放弃、舍弃\\n- auf + Akkusativ'. "
                 "Paragraphs or source sentences are invalid. "
@@ -417,6 +441,9 @@ class _SentenceKnowledgeAnalyzer(SubAssistant):
                 "Never invent a substring that does not occur verbatim in the sentence."
             )
             max_tokens = 1800
+        system_prompt += GRAMMAR_TITLE_INSTRUCTIONS
+        if kind == "vocab":
+            system_prompt += LEXICAL_POLICY_INSTRUCTIONS + "For this sentence-only schema put context_reason, context_explanation, context_evidence on the vocab item itself."
         super().__init__(sys_prompt=system_prompt, max_tokens=max_tokens, parse_json=True)
 
     def build_prompt(
@@ -541,7 +568,8 @@ class MainAssistant:
         if analysis_mode not in {"paragraph", "sentence"}:
             raise ValueError("analysis_mode must be 'paragraph' or 'sentence'")
 
-        analysis_language = _analysis_language_hint(raw_text, language)
+        analysis_language = language_code(_analysis_language_hint(raw_text, language))
+        output_language = explanation_language_name(output_language)
 
         # Reuse the production sentence/token pipeline, including character tokens and word-token
         # segmentation for Chinese and Japanese. This module only adds analysis behavior.
@@ -553,7 +581,11 @@ class MainAssistant:
             text_title=text_title,
             language=analysis_language,
             split_mode=reading_split_mode,
+            combine_short_sentences=analysis_mode == 'paragraph',
         )
+        article["_offset_source"] = raw_text
+        article["content_language"] = article.get("language_code") or analysis_language
+        article["ui_language"] = output_language
         if analysis_mode == "paragraph":
             return self._analyze_text_paragraph(
                 article=article,
@@ -586,6 +618,7 @@ class MainAssistant:
                     sentence_body,
                     language=analysis_language,
                     output_language=output_language,
+                    system_prompt_suffix=explanation_language_contract(output_language),
                     tokens=tokens,
                     user_id=self._user_id,
                     session=self._db_session,
@@ -601,6 +634,9 @@ class MainAssistant:
                         "error": "模型返回格式无效，预期为包含 knowledge_points 的 JSON 对象",
                     })
                 for item in vocab_items:
+                    lexical = normalize_lexical_item(item, analysis_language, strict=True)
+                    if lexical is None:
+                        continue
                     vocab_body = str(item.get("vocab_body", "")).strip()
                     if not vocab_body:
                         continue
@@ -625,12 +661,14 @@ class MainAssistant:
                             "error": "模型未返回有效的 highlight_token_ids",
                         })
 
-                    key = vocab_body.casefold()
+                    key = lexical["lexical_identity"] or vocab_body
                     vocab_point = vocab_by_key.get(key)
                     if vocab_point is None:
                         vocab_point = {
                             "vocab_id": next_vocab_id,
                             "vocab_body": vocab_body,
+                            **lexical,
+                            "title_segments": normalize_title_segments(vocab_body, item.get("title_segments")),
                             "explanation": str(item.get("explanation", "")).strip(),
                             "language": analysis_language,
                             "source": "auto",
@@ -652,7 +690,8 @@ class MainAssistant:
                             "vocab_id": vocab_point["vocab_id"],
                             "text_id": text_id,
                             "sentence_id": sentence_id,
-                            "context_explanation": str(item.get("explanation", "")).strip(),
+                            "sentence_body": sentence_body,
+                            **normalize_context(item, item.get("explanation"), sentence_body),
                             "token_indices": token_indices,
                             "highlight_text": highlight_text,
                         })
@@ -670,6 +709,7 @@ class MainAssistant:
                     sentence_body,
                     language=analysis_language,
                     output_language=output_language,
+                    system_prompt_suffix=explanation_language_contract(output_language),
                     tokens=tokens,
                     user_id=self._user_id,
                     session=self._db_session,
@@ -727,6 +767,7 @@ class MainAssistant:
                         "rule_id": next_grammar_id,
                         "name": display_name,
                         "display_name": display_name,
+                        "title_segments": normalize_title_segments(display_name, item.get("title_segments")),
                         "explanation": explanation,
                         "canonical_category": category,
                         "canonical_subtype": subtype,
@@ -763,7 +804,8 @@ class MainAssistant:
         article["analysis_errors"] = analysis_errors
         article["ids_are_persisted"] = False
         article["analysis_mode"] = "sentence"
-        return article
+        self._review_analysis_lexical_contexts(article, analysis_errors)
+        return serialize_analysis_offsets(article)
 
     def _analyze_text_paragraph(
         self,
@@ -805,9 +847,9 @@ class MainAssistant:
             article["analysis_errors"] = errors
             article["ids_are_persisted"] = False
             article["analysis_mode"] = "paragraph"
-            article["analysis_version"] = "paragraph_v1"
+            article["analysis_version"] = "paragraph_v2"
             article["knowledge_point_budget"] = 0
-            return article
+            return serialize_analysis_offsets(article)
         if self._text_paragraph_analyzer is None:
             self._text_paragraph_analyzer = _ParagraphKnowledgeAnalyzer()
 
@@ -816,6 +858,7 @@ class MainAssistant:
                 sentences=sentences,
                 language=analysis_language,
                 output_language=output_language,
+                system_prompt_suffix=explanation_language_contract(output_language),
                 max_items=budget,
                 learner_level=learner_level,
                 user_id=self._user_id,
@@ -834,10 +877,10 @@ class MainAssistant:
             model_items = response["knowledge_points"]
             if len(model_items) > budget:
                 errors.append({
-                    "stage": "budget", "error": "模型返回知识点超过预算，已按优先级截断",
+                    "stage": "budget", "warning": "候选超过预算，将在清理后限制有效知识点数量",
                     "returned": len(model_items), "budget": budget,
                 })
-                model_items = model_items[:budget]
+                model_items = model_items[:budget * 3]
 
         vocab_by_key: Dict[str, dict] = {}
         grammar_by_key: Dict[str, dict] = {}
@@ -854,6 +897,13 @@ class MainAssistant:
                 errors.append({"stage": "knowledge_point", "item_index": item_index,
                                "error": "kind 必须为 vocab 或 grammar"})
                 continue
+            lexical = None
+            if kind == "vocab":
+                lexical = normalize_lexical_item(item, analysis_language, strict=True)
+                if lexical is None:
+                    errors.append({"stage": "lexical_selection", "item_index": item_index,
+                                   "error": "Invalid lexical subtype/basis or free combination; omitted"})
+                    continue
             examples = item.get("examples")
             if not isinstance(examples, list) or not examples:
                 errors.append({"stage": "knowledge_point", "item_index": item_index,
@@ -913,6 +963,7 @@ class MainAssistant:
                     "token_indices": token_indices,
                     "anchors": resolved_anchors,
                     "highlight_texts": [anchor["anchor_text"] for anchor in resolved_anchors],
+                    **normalize_context(example, item.get("explanation"), sentence["sentence_body"]),
                     "source_span": ({
                         "char_start": sentence_source_start,
                         "char_end": sentence_source_end,
@@ -931,12 +982,16 @@ class MainAssistant:
                     errors.append({"stage": "knowledge_point", "item_index": item_index,
                                    "error": "词汇知识点缺少 vocab_body 或 explanation"})
                     continue
-                key = " ".join(vocab_body.casefold().split())
+                key = lexical["lexical_identity"] or vocab_body
                 point = vocab_by_key.get(key)
                 if point is None:
+                    if len(vocab_by_key) + len(grammar_by_key) >= budget:
+                        continue
                     point = {
                         "vocab_id": next_vocab_id,
                         "vocab_body": vocab_body,
+                        **lexical,
+                        "title_segments": normalize_title_segments(vocab_body, item.get("title_segments")),
                         "explanation": explanation,
                         "simple_example": str(item.get("simple_example", "")).strip(),
                     **{field: item.get(field, [] if field == "example_highlights" else "") for field in ("category_label", "preview_hint", "example_translation", "example_highlights")},
@@ -960,7 +1015,8 @@ class MainAssistant:
                         "vocab_id": point["vocab_id"],
                         "text_id": article.get("text_id"),
                         "sentence_id": sentence_id,
-                        "context_explanation": explanation,
+                        "sentence_body": sentence["sentence_body"],
+                        **{field: example[field] for field in ("context_reason", "context_explanation", "context_evidence", "context_policy_version", "context_quality_checked")},
                         "token_indices": example["token_indices"],
                         "highlight_text": " … ".join(example["highlight_texts"]),
                         "anchors": example["anchors"],
@@ -1009,10 +1065,13 @@ class MainAssistant:
             )
             point = grammar_by_key.get(grammar_key)
             if point is None:
+                if len(vocab_by_key) + len(grammar_by_key) >= budget:
+                    continue
                 point = {
                     "rule_id": next_grammar_id,
                     "name": display_name,
                     "display_name": display_name,
+                    "title_segments": normalize_title_segments(display_name, item.get("title_segments")),
                     "explanation": explanation,
                     "simple_example": str(item.get("simple_example", "")).strip(),
                     **{field: item.get(field, [] if field == "example_highlights" else "") for field in ("category_label", "preview_hint", "example_translation", "example_highlights")},
@@ -1043,7 +1102,8 @@ class MainAssistant:
                     "rule_id": point["rule_id"],
                     "text_id": article.get("text_id"),
                     "sentence_id": sentence_id,
-                    "explanation_context": sentence["sentence_body"],
+                    "sentence_body": sentence["sentence_body"],
+                    "explanation_context": "",
                     "marked_token_ids": example["token_indices"],
                     "highlight_texts": example["highlight_texts"],
                     "anchors": example["anchors"],
@@ -1090,13 +1150,48 @@ class MainAssistant:
             point for key, point in vocab_by_key.items() if key not in duplicate_vocab_keys
         ]
         article["grammar_knowledge_points"] = list(grammar_by_key.values())
+        self._review_analysis_lexical_contexts(article, errors)
         self._fill_analysis_grammar_examples(article, output_language, errors)
         article["analysis_errors"] = errors
         article["ids_are_persisted"] = False
         article["analysis_mode"] = "paragraph"
-        article["analysis_version"] = "paragraph_v1"
+        article["analysis_version"] = "paragraph_v2"
         article["knowledge_point_budget"] = budget
-        return article
+        return serialize_analysis_offsets(article)
+
+    def _review_analysis_lexical_contexts(self, article, errors):
+        candidates, examples = [], {}
+        for point in article.get('vocab_knowledge_points', []):
+            for index, example in enumerate(point.get('examples', [])):
+                if not example.get('context_explanation'):
+                    continue
+                key = f"{point['vocab_id']}:{example['sentence_id']}:{index}"
+                examples[key] = example
+                candidates.append(dict(id=key, lexical_unit=point['vocab_body'],
+                    explanation=point['explanation'], usage_pattern=point.get('usage_pattern'),
+                    sentence=example.get('sentence_body', ''), note=example['context_explanation'],
+                    reason=example.get('context_reason'), evidence=example.get('context_evidence', [])))
+        if not candidates:
+            return
+        accepted = set()
+        try:
+            if getattr(self, '_text_lexical_context_reviewer', None) is None:
+                self._text_lexical_context_reviewer = _LexicalContextReviewer()
+            response = self._text_lexical_context_reviewer.run(candidates=candidates,
+                user_id=self._user_id, session=self._db_session)
+            if not isinstance(response, dict) or not isinstance(response.get('decisions'), list):
+                raise ValueError('Invalid context audit response')
+            decisions = response['decisions']
+            for key in examples:
+                matches = [d for d in decisions if isinstance(d, dict) and d.get('id') == key]
+                if len(matches) == 1 and matches[0].get('keep') is True:
+                    accepted.add(key)
+        except Exception as error:
+            errors.append({'stage': 'lexical_context_audit', 'error': type(error).__name__})
+        for key, example in examples.items():
+            if key not in accepted:
+                example.update(context_reason=None, context_explanation=None, context_evidence=[])
+            example['context_quality_checked'] = True
 
     def _fill_analysis_grammar_examples(self, article, output_language, errors):
         """Explain each grammar occurrence without persisting analysis data."""
@@ -1113,6 +1208,7 @@ class MainAssistant:
                         sentence=SimpleNamespace(sentence_body=sentence["sentence_body"]),
                         grammar=point["display_name"],
                         language=output_language,
+                        system_prompt_suffix=explanation_language_contract(output_language),
                         user_id=self._user_id, session=self._db_session,
                     )
                     parsed = raw

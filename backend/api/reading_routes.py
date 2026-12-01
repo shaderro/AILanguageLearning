@@ -1,19 +1,23 @@
 """Persistent reading articles. No credit checks or billing calls in this workflow."""
 from copy import deepcopy
+from backend.assistants.lexical_policy import serialize_analysis_offsets, language_code
+from backend.services.reading_lexical import normalized_payload, visible_entries, effective_progress, knowledge_catalog, hydrate_source_examples
+from backend.services.reading_study import study_snapshot, write_study
+from backend.services.reading_identity import acquire_article
 from datetime import datetime
 from uuid import uuid4
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
-from sqlalchemy import or_
+from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 from backend.api.auth_routes import get_current_user, get_bearer_or_cookie_token
 from backend.api.db_deps import get_db_session
 from database_system.business_logic.models import (
     OriginalText, Sentence, ReadingArticle, ReadingAnalysis,
-    ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress,
+    ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress, UserArticleAccess,
 )
 
 router = APIRouter(prefix="/api/v2/german-reading", tags=["reading"])
@@ -49,21 +53,33 @@ def article_result(session, run, user_id):
         session.get(OriginalText, run.text_id).processing_status = "failed"
         session.commit()
     result = deepcopy(run.result_json or {})
-    progress = dict(session.query(UserKnowledgeProgress.knowledge_point_id, UserKnowledgeProgress.status)
-                    .join(ArticleKnowledgePoint).filter(UserKnowledgeProgress.user_id == user_id,
-                     ArticleKnowledgePoint.text_id == run.text_id).all())
-    for group in ("vocab_knowledge_points", "grammar_knowledge_points"):
-        for point in result.get(group, []):
-            point["learn_status"] = progress.get(point["knowledge_point_id"], "not_mastered")
     article = session.get(ReadingArticle, run.text_id)
+    source = session.get(OriginalText, run.text_id)
+    entries = visible_entries(session, user_id)
+    progress = effective_progress(session, entries, user_id)
+    from backend.services.review_entities import point_review_metadata
+    review_metadata = point_review_metadata(session, user_id, [entry['point'].id for entry in entries])
+    sentence_by_id = {item['sentence_id']: item['sentence_body'] for item in result.get('sentences', [])}
+    for group in ('vocab_knowledge_points', 'grammar_knowledge_points'):
+        for point in result.get(group, []):
+            point.update(hydrate_source_examples(point, sentence_by_id, run.text_id, article.raw_text))
+            point.update(normalized_payload(point, source.language, group == 'grammar_knowledge_points'))
+            state = progress.get(point['knowledge_point_id'], {'status': 'not_mastered', 'updated_at': 0})
+            point['learn_status'] = state['status']
+            point['progress_updated_at'] = state['updated_at']
+            point.update(review_metadata.get(point['knowledge_point_id'], {}))
+    result.setdefault('content_language', language_code(source.language))
+    result['_offset_source'] = article.raw_text
+    serialize_analysis_offsets(result)
     result.update(text_id=run.text_id, analysis_id=run.id, status=run.status,
                   raw_text=article.raw_text, level=article.level, visibility=article.visibility,
                   title=session.get(OriginalText, run.text_id).text_title)
     from backend.api.reading_questions import snapshot
     result["review"] = snapshot(session, run)
+    result['study_state'] = study_snapshot(session, user_id, run.text_id)
     return result
 
-def save_result(session, run, result):
+def save_result(session, run, result, commit=True):
     """Save all normalized rows and their render snapshot in one transaction."""
     result = deepcopy(result)
     if not isinstance(result, dict) or not result.get("sentences"):
@@ -85,7 +101,11 @@ def save_result(session, run, result):
         mapping = {}
         for position, point in enumerate(result.get(group, [])):
             label = str(point.get("vocab_body") or point.get("display_name") or "").strip()
-            point_kind = "expression" if kind == "vocabulary" and " " in label else kind
+            for example in point.get('examples', []):
+                example['sentence_body'] = next((s['sentence_body'] for s in result['sentences'] if s['sentence_id'] == example.get('sentence_id')), '')
+            if kind == 'vocabulary':
+                point.update(normalized_payload(point, result.get('content_language') or session.get(OriginalText, run.text_id).language))
+            point_kind = 'grammar' if kind == 'grammar' else {'word': 'vocabulary', 'expression': 'expression'}.get(point.get('lexical_type'), 'lexical')
             row = ArticleKnowledgePoint(text_id=run.text_id, kind=point_kind,
                 canonical_key=" ".join(label.casefold().split())[:500], payload={}, position=position)
             session.add(row)
@@ -93,12 +113,15 @@ def save_result(session, run, result):
             mapping[point[id_field]] = row.id
             point.update({id_field: row.id, "knowledge_point_id": row.id, "learn_status": "not_mastered"})
             for example in point.get("examples", []):
+                example["sentence_body"] = next((s["sentence_body"] for s in result["sentences"] if s["sentence_id"] == example.get("sentence_id")), "")
                 example.update({id_field: row.id, "text_id": run.text_id})
                 sentence_pk = sentence_map.get(int(example["sentence_id"]))
                 if sentence_pk is None:
                     raise ValueError("知识点引用无效句子")
                 session.add(ArticleKnowledgeExample(knowledge_point_id=row.id, sentence_id=sentence_pk, payload=deepcopy(example)))
             row.payload = deepcopy(point)
+            from backend.services.review_entities import index_point
+            index_point(session, row)  # Indexing alone never creates a personal review state.
         field = "vocab_knowledge_point_ids" if kind == "vocabulary" else "grammar_knowledge_point_ids"
         for sentence in result["sentences"]:
             sentence[field] = [mapping[value] for value in sentence.get(field, []) if value in mapping]
@@ -107,7 +130,10 @@ def save_result(session, run, result):
     run.status = "completed"
     run.completed_at = datetime.now()
     session.get(OriginalText, run.text_id).processing_status = "completed"
-    session.commit()
+    if commit:
+        session.commit()
+    else:
+        session.flush()
 
 @router.post("/analyze")
 async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), session=Depends(get_db_session)):
@@ -128,26 +154,19 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
     if existing:
         article = session.get(ReadingArticle, existing.text_id)
         if (article.raw_text != raw or article.level != payload.level
-                or (existing.result_json or {}).get("reading_mode", "paragraph") != payload.reading_mode):
+                or (existing.result_json or {}).get("reading_mode", "paragraph") != payload.reading_mode
+                or language_code(session.get(OriginalText, existing.text_id).language) != language_code(payload.content_language)
+                or (existing.result_json or {}).get('ui_language', 'English') != payload.ui_language):
             raise HTTPException(409, "请求标识已用于其他内容")
         if existing.status == "completed":
-            return article_result(session, existing, user.user_id)
+            return dict(article_result(session, existing, user.user_id), reused_article=True)
         raise HTTPException(409, {"analysis_id": existing.id, "status": existing.status,
                                   "message": "分析处理中或已失败；重新分析请使用新的请求标识"})
     uid = user.user_id
-    text = OriginalText(user_id=uid, text_title=payload.title, language="de", processing_status="processing")
-    session.add(text)
-    session.flush()
-    session.add(ReadingArticle(text_id=text.text_id, visibility="private", raw_text=raw, level=payload.level))
-    session.flush()
-    run = ReadingAnalysis(text_id=text.text_id, user_id=uid, request_key=payload.request_key)
-    session.add(run)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(409, "请求已提交，请刷新文章列表")
-    run_id, text_id = run.id, text.text_id
+    run, claimed = acquire_article(session, uid, raw, payload.content_language, payload.title, payload.level, payload.request_key, payload.reading_mode, payload.ui_language)
+    if not claimed:
+        return dict(article_result(session, run, uid), reused_article=True)
+    run_id, text_id = run.id, run.text_id
     session.commit()  # release the connection before model work
     try:
         from backend.assistants.main_assistant_knowledge_detection import MainAssistant
@@ -157,29 +176,66 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
                                          payload.title, "paragraph", learner_level=payload.level,
                                          reading_split_mode="line" if payload.reading_mode == "line" else "punctuation")
         result["reading_mode"] = payload.reading_mode
+        # Fence a timed-out worker before any normalized rows are inserted.
+        owner = session.query(ReadingAnalysis).filter_by(id=run_id, request_key=payload.request_key, status='processing').update(
+            {'status': 'processing'}, synchronize_session=False)
+        if not owner:
+            session.rollback()
+            raise HTTPException(409, '分析任务已被重试接管，请重新打开文章')
         run = session.get(ReadingAnalysis, run_id)
         save_result(session, run, result)
+    except HTTPException:
+        raise
     except Exception:
         session.rollback()
         run = session.get(ReadingAnalysis, run_id)
-        run.status = "failed"
-        run.error_message = "分析或保存失败，请重试"
-        run.completed_at = datetime.now()
-        session.get(OriginalText, text_id).processing_status = "failed"
-        session.commit()
+        if run.request_key == payload.request_key and run.status == 'processing':
+            run.status = "failed"
+            run.error_message = "分析或保存失败，请重试"
+            run.completed_at = datetime.now()
+            session.get(OriginalText, text_id).processing_status = "failed"
+            session.commit()
         raise HTTPException(502, "文章分析或保存失败，请重试")
     return article_result(session, run, uid)
 
 @router.get("/articles")
-def articles(offset: int = 0, limit: int = 50, user=Depends(get_current_user), session=Depends(get_db_session)):
-    rows = session.query(OriginalText, ReadingArticle, ReadingAnalysis).join(
+def articles(offset: int = 0, limit: int = 50, user=Depends(get_current_user), session=Depends(get_db_session), content_language: str | None = None):
+    from backend.services.learning_languages import current_language, language_filter
+    content_language = current_language(session, user.user_id, content_language)
+    rows = session.query(OriginalText, ReadingArticle, ReadingAnalysis, UserArticleAccess.last_opened_at).join(
         ReadingArticle, ReadingArticle.text_id == OriginalText.text_id).join(
-        ReadingAnalysis, ReadingAnalysis.text_id == OriginalText.text_id).filter(
-        or_(ReadingArticle.visibility == "public", OriginalText.user_id == user.user_id)
-    ).order_by(OriginalText.created_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 100)).all()
+        ReadingAnalysis, ReadingAnalysis.text_id == OriginalText.text_id).outerjoin(
+        UserArticleAccess, and_(UserArticleAccess.text_id == OriginalText.text_id, UserArticleAccess.user_id == user.user_id)).filter(
+        or_(ReadingArticle.visibility == "public", OriginalText.user_id == user.user_id),
+        language_filter(OriginalText.language, content_language)
+    ).order_by(UserArticleAccess.last_opened_at.is_(None), UserArticleAccess.last_opened_at.desc(),
+               OriginalText.created_at.desc(), OriginalText.text_id.desc()).offset(max(0, offset)).limit(min(max(1, limit), 100)).all()
     return {"articles": [{"text_id": t.text_id, "title": t.text_title, "visibility": a.visibility,
              "level": a.level, "status": r.status, "created_at": t.created_at,
-             "preview": a.raw_text[:240], "word_count": len(a.raw_text.split())} for t, a, r in rows]}
+             "last_opened_at": opened.astimezone().isoformat() if opened else None,
+             "content_language": language_code(t.language), 'study_state': study_snapshot(session, user.user_id, t.text_id),
+             "preview": a.raw_text[:240], "word_count": len(a.raw_text.split())} for t, a, r, opened in rows]}
+
+@router.post('/articles/{text_id}/open')
+def open_article(text_id: int, user=Depends(get_current_user), session=Depends(get_db_session)):
+    accessible(session, text_id, user.user_id)
+    run = session.query(ReadingAnalysis).filter_by(text_id=text_id).one()
+    if run.status != 'completed':
+        raise HTTPException(409, 'Article is not ready to open')
+    # Reuse the per-account access table; opening does not alter study progress.
+    row = session.query(UserArticleAccess).filter_by(user_id=user.user_id, text_id=text_id).first()
+    if row is None:
+        try:
+            with session.begin_nested():
+                session.add(UserArticleAccess(user_id=user.user_id, text_id=text_id))
+                session.flush()
+        except IntegrityError:
+            pass
+        row = session.query(UserArticleAccess).filter_by(user_id=user.user_id, text_id=text_id).one()
+    latest = session.query(func.max(UserArticleAccess.last_opened_at)).filter_by(user_id=user.user_id).scalar()
+    row.last_opened_at = max(datetime.now(), latest + timedelta(milliseconds=1)) if latest else datetime.now()
+    session.commit()
+    return {'text_id': text_id, 'last_opened_at': row.last_opened_at.astimezone().isoformat()}
 
 @router.get("/articles/{text_id}")
 def detail(text_id: int, user=Depends(get_current_user), session=Depends(get_db_session)):
@@ -193,15 +249,49 @@ def progress(point_id: int, payload: ProgressRequest, user=Depends(get_current_u
     if point is None:
         raise HTTPException(404, "知识点不存在")
     accessible(session, point.text_id, user.user_id)
-    key = (user.user_id, point_id)
-    row = session.get(UserKnowledgeProgress, key)
-    if row is None:
-        row = UserKnowledgeProgress(user_id=user.user_id, knowledge_point_id=point_id)
-        session.add(row)
-    row.status = payload.status
-    row.mastered_at = datetime.now() if payload.status == "mastered" else None
+    entries = visible_entries(session, user.user_id)
+    selected = next(entry for entry in entries if entry['point'].id == point_id)
+    now = datetime.now()
+    updated_ids = []
+    for entry in entries:
+        if entry['key'] != selected['key']:
+            continue
+        updated_ids.append(entry['point'].id)
+        key = (user.user_id, entry['point'].id)
+        row = session.get(UserKnowledgeProgress, key)
+        if row is None:
+            row = UserKnowledgeProgress(user_id=user.user_id, knowledge_point_id=entry['point'].id)
+            session.add(row)
+        row.status = payload.status
+        row.updated_at = now
+        row.mastered_at = now if payload.status == 'mastered' else None
     session.commit()
-    return {"knowledge_point_id": point_id, "status": row.status}
+    return {'knowledge_point_id': point_id, 'knowledge_point_ids': updated_ids,
+            'status': payload.status, 'updated_at': int(now.timestamp()*1000)}
+
+
+class StudyRequest(BaseModel):
+    status: Literal['in_progress', 'completed']
+    checkpoint: dict | None = None
+    revision: int = Field(default=0, ge=0)
+
+
+@router.get('/articles/{text_id}/study')
+def get_study(text_id: int, user=Depends(get_current_user), session=Depends(get_db_session)):
+    accessible(session, text_id, user.user_id)
+    return study_snapshot(session, user.user_id, text_id)
+
+
+@router.put('/articles/{text_id}/study')
+def put_study(text_id: int, payload: StudyRequest, user=Depends(get_current_user), session=Depends(get_db_session)):
+    accessible(session, text_id, user.user_id)
+    run = session.query(ReadingAnalysis).filter_by(text_id=text_id).one()
+    if run.status != 'completed':
+        raise HTTPException(409, 'Article analysis is not complete')
+    state = write_study(session, user.user_id, text_id, payload.status, payload.checkpoint, payload.revision)
+    session.commit()
+    return state
+
 
 
 @router.post("/articles/{text_id}/publish")
@@ -225,6 +315,7 @@ async def persistent_review(text_id: int, ui_language: str = 'English', user=Dep
     return await generate(session, run, article, ui_language)
 
 class GuestReviewRequest(BaseModel):
+    content_language: str = Field(default='de', min_length=2, max_length=64)
     ui_language: str = Field(default='English', min_length=1, max_length=64)
     text: str = Field(min_length=1, max_length=12000)
     points: list[dict] = Field(max_length=100)
@@ -234,17 +325,34 @@ class GuestReviewRequest(BaseModel):
 async def guest_review(payload: GuestReviewRequest):
     from backend.assistants.review_quiz_generator import ReviewQuizGenerator
     from backend.api.reading_questions import normalize_review_language
-    questions = await run_in_threadpool(ReviewQuizGenerator(ui_language=normalize_review_language(payload.ui_language)).generate, payload.text, payload.points, payload.level)
+    questions = await run_in_threadpool(ReviewQuizGenerator(content_language=language_code(payload.content_language), ui_language=normalize_review_language(payload.ui_language)).generate, payload.text, payload.points, payload.level)
     return {'questions': questions}
 
 @router.get("/knowledge-points")
-def knowledge_points(user=Depends(get_current_user), session=Depends(get_db_session)):
-    rows = session.query(ArticleKnowledgePoint, OriginalText).join(
-        ReadingArticle, ReadingArticle.text_id == ArticleKnowledgePoint.text_id).join(
-        OriginalText, OriginalText.text_id == ReadingArticle.text_id).filter(
-        or_(ReadingArticle.visibility == "public", OriginalText.user_id == user.user_id)
-    ).order_by(ArticleKnowledgePoint.id.desc()).all()
-    statuses = dict(session.query(UserKnowledgeProgress.knowledge_point_id, UserKnowledgeProgress.status)
-                    .filter(UserKnowledgeProgress.user_id == user.user_id).all())
-    return {"knowledge_points": [dict(id=p.id, text_id=p.text_id, title=t.text_title,
-        kind=p.kind, payload=p.payload, status=statuses.get(p.id, "not_mastered")) for p, t in rows]}
+def knowledge_points(content_language: str | None = None, user=Depends(get_current_user), session=Depends(get_db_session)):
+    from backend.services.learning_languages import current_language
+    catalog = knowledge_catalog(session, user.user_id, current_language(session, user.user_id, content_language))
+    from backend.services.review_entities import point_review_metadata
+    metadata = point_review_metadata(session, user.user_id, [point['id'] for point in catalog])
+    for point in catalog:
+        point.update(metadata.get(point['id'], {}))
+    return {'knowledge_points': catalog}
+
+
+class LocalImportRequest(BaseModel):
+    source_key: str = Field(min_length=1, max_length=200)
+    article: dict
+    study: dict | None = None
+
+
+@router.post('/local-import')
+def local_import(payload: LocalImportRequest, user=Depends(get_current_user), session=Depends(get_db_session)):
+    from backend.services.reading_local_import import import_local_article
+    user_id = user.user_id
+    try:
+        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study)
+    except IntegrityError:
+        # A second tab may import the same legacy article concurrently. The unique
+        # request key fences duplicate rows; replay reads the winner's transaction.
+        session.rollback()
+        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study)

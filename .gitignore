@@ -1,6 +1,10 @@
 # ===== Python =====
+.venv/
 __pycache__/
 *.pyc
+
+# Local verification artifacts and disposable fixtures
+tmp/
 
 # ===== Databases =====
 *.db

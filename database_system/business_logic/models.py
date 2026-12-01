@@ -14,6 +14,9 @@ from sqlalchemy import (
     TypeDecorator,
     BigInteger,
     Index,
+    CheckConstraint,
+    text,
+    event,
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 from datetime import datetime
@@ -589,6 +592,14 @@ class ReadingArticle(Base):
     level = Column(String(16), nullable=False)
 
 
+class ReadingArticleKey(Base):
+    """One canonical article per owner/content, including concurrent submissions."""
+    __tablename__ = 'reading_article_keys'
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    content_hash = Column(String(64), primary_key=True)
+    text_id = Column(Integer, ForeignKey('reading_articles.text_id', ondelete='CASCADE'), nullable=False)
+
+
 class ReadingAnalysis(Base):
     __tablename__ = 'reading_analyses'
     id = Column(Integer, primary_key=True)
@@ -630,6 +641,17 @@ class UserKnowledgeProgress(Base):
     mastered_at = Column(DateTime, nullable=True)
 
 
+class UserReadingStudy(Base):
+    __tablename__ = 'user_reading_studies'
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    text_id = Column(Integer, ForeignKey('reading_articles.text_id', ondelete='CASCADE'), primary_key=True)
+    status = Column(String(16), nullable=False, default='in_progress')
+    checkpoint = Column(JSON, nullable=True)
+    revision = Column(Integer, nullable=False, default=0)
+    completed_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, nullable=False, default=datetime.now)
+
+
 class ReadingQuestionSet(Base):
     __tablename__ = 'reading_question_sets'
     id = Column(Integer, primary_key=True)
@@ -651,3 +673,129 @@ class ReadingQuestion(Base):
     payload = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.now, nullable=False)
     __table_args__ = (UniqueConstraint('question_set_id', 'knowledge_point_id', name='uq_reading_question_point'),)
+
+
+# Daily review uses additive tables. Article IDs, old mastery, and checkpoints
+# deliberately remain independent of the user's shared memory state.
+class KnowledgeEntity(Base):
+    __tablename__ = 'knowledge_entities'
+    id = Column(Integer, primary_key=True)
+    identity_hash = Column(String(64), nullable=False, unique=True)
+    identity = Column(Text, nullable=False)
+    kind = Column(String(16), nullable=False)
+    language = Column(String(64), nullable=False)
+    title = Column(Text, nullable=False)
+    __table_args__ = (CheckConstraint("kind IN ('grammar', 'vocabulary')", name='ck_entity_kind'),)
+
+
+class KnowledgePointEntity(Base):
+    __tablename__ = 'knowledge_point_entities'
+    knowledge_point_id = Column(Integer, ForeignKey('article_knowledge_points.id', ondelete='CASCADE'), primary_key=True)
+    knowledge_entity_id = Column(Integer, ForeignKey('knowledge_entities.id'), nullable=False, index=True)
+
+
+class KnowledgeOccurrence(Base):
+    __tablename__ = 'knowledge_occurrences'
+    id = Column(Integer, primary_key=True)
+    knowledge_entity_id = Column(Integer, ForeignKey('knowledge_entities.id'), nullable=False, index=True)
+    knowledge_point_id = Column(Integer, ForeignKey('article_knowledge_points.id', ondelete='CASCADE'), nullable=False)
+    sentence_id = Column(Integer, ForeignKey('sentences.id', ondelete='CASCADE'), nullable=False)
+    # Ranges and incremental context belong to this article/sentence only.
+    payload = Column(JSON, nullable=False)
+    __table_args__ = (UniqueConstraint('knowledge_point_id', 'sentence_id', name='uq_knowledge_occurrence'),)
+
+
+class UserKnowledgeState(Base):
+    __tablename__ = 'user_knowledge_states'
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    knowledge_entity_id = Column(Integer, ForeignKey('knowledge_entities.id'), primary_key=True)
+    review_state = Column(String(16), nullable=False, default='new')
+    first_seen_at = Column(DateTime(timezone=True), nullable=False)
+    last_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    next_review_at = Column(DateTime(timezone=True), nullable=False)
+    interval_days = Column(Integer, nullable=False, default=1)
+    consecutive_successes = Column(Integer, nullable=False, default=0)
+    review_count = Column(Integer, nullable=False, default=0)
+    lapse_count = Column(Integer, nullable=False, default=0)
+    last_rating = Column(String(16), nullable=True)
+    is_archived = Column(Boolean, nullable=False, default=False)
+    is_excluded = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint("review_state IN ('new','learning','review','relearning')", name='ck_memory_state'),
+        CheckConstraint('interval_days BETWEEN 1 AND 90', name='ck_memory_interval'),
+        Index('ix_memory_due', 'user_id', 'is_archived', 'is_excluded', 'next_review_at'),
+    )
+
+
+class ReviewSession(Base):
+    __tablename__ = 'review_sessions'
+    id = Column(String(36), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False, index=True)
+    status = Column(String(16), nullable=False, default='in_progress')
+    mode = Column(String(16), nullable=False, default='due')
+    ui_language = Column(String(64), nullable=False, default='English')
+    content_language = Column(String(16), nullable=False, default='de')
+    total_count = Column(Integer, nullable=False)
+    completed_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('in_progress','completed')", name='ck_review_session_status'),
+        CheckConstraint("mode IN ('due','random')", name='ck_review_session_mode'),
+        CheckConstraint('total_count BETWEEN 1 AND 10 AND completed_count BETWEEN 0 AND total_count', name='ck_review_session_counts'),
+        Index('uq_review_active_user_language', 'user_id', 'content_language', unique=True,
+              sqlite_where=text("status = 'in_progress'"), postgresql_where=text("status = 'in_progress'")),
+    )
+
+
+class ReviewSessionItem(Base):
+    __tablename__ = 'review_session_items'
+    id = Column(Integer, primary_key=True)
+    session_id = Column(String(36), ForeignKey('review_sessions.id', ondelete='CASCADE'), nullable=False, index=True)
+    knowledge_entity_id = Column(Integer, ForeignKey('knowledge_entities.id'), nullable=False)
+    position = Column(Integer, nullable=False)
+    status = Column(String(16), nullable=False, default='pending')
+    question_snapshot = Column(JSON, nullable=False)
+    revealed_at = Column(DateTime(timezone=True), nullable=True)
+    rating = Column(String(16), nullable=True)
+    answered_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        UniqueConstraint('session_id', 'knowledge_entity_id', name='uq_review_session_entity'),
+        UniqueConstraint('session_id', 'position', name='uq_review_session_position'),
+        CheckConstraint("status IN ('pending','answered')", name='ck_review_item_status'),
+        CheckConstraint("rating IS NULL OR rating IN ('forgot','difficult','remembered')", name='ck_review_item_rating'),
+    )
+
+
+class ReviewEvent(Base):
+    __tablename__ = 'review_events'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    knowledge_entity_id = Column(Integer, ForeignKey('knowledge_entities.id'), nullable=False)
+    source = Column(String(24), nullable=False)
+    submission_key = Column(String(128), nullable=False)
+    session_id = Column(String(36), ForeignKey('review_sessions.id'), nullable=True)
+    session_item_id = Column(Integer, ForeignKey('review_session_items.id'), nullable=True, unique=True)
+    question_id = Column(Integer, ForeignKey('reading_questions.id', ondelete='SET NULL'), nullable=True)
+    selected_answer = Column(Integer, nullable=True)
+    rating = Column(String(16), nullable=False)
+    previous_state = Column(String(16), nullable=False)
+    new_state = Column(String(16), nullable=False)
+    previous_interval = Column(Integer, nullable=False)
+    new_interval = Column(Integer, nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=False)
+    previous_due_at = Column(DateTime(timezone=True), nullable=False)
+    next_due_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('user_id', 'submission_key', name='uq_review_submission'),
+        CheckConstraint("source IN ('daily_review','article_review')", name='ck_review_event_source'),
+        CheckConstraint("rating IN ('forgot','difficult','remembered')", name='ck_review_event_rating'),
+        Index('ix_review_event_history', 'user_id', 'knowledge_entity_id', 'reviewed_at'),
+    )
+
+
+@event.listens_for(ReviewEvent, 'before_update')
+def _review_event_is_append_only(mapper, connection, target):
+    raise ValueError('Review events are immutable; append a new assessment instead')

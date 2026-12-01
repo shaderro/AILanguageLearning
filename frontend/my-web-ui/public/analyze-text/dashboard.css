@@ -1,0 +1,79 @@
+/* Dashboard: Figma 2784:973; Daily Review states: Figma 2793:943. */
+.topbar{gap:0}.toplinks{margin-left:12px;border-left:0;position:relative;padding-left:12px}
+.toplinks:before{content:'';position:absolute;left:0;top:17px;height:18px;width:1px;background:var(--line)}
+.toplinks button{color:var(--muted)}.toplinks button.active{color:var(--ink)}
+.account{gap:12px}.account .dashboard-account-link{display:flex;gap:8px;align-items:center;color:#4b4b5a;font-weight:500;font-size:12px}
+.dashboard-account-link img{display:block;flex:none}.dashboard-credits{font-size:12px;color:#9898a6}
+.dashboard-language{padding:0;border:0;background:transparent;max-width:110px;font-size:12px;font-weight:500;color:#4b4b5a;cursor:pointer}
+#contentLanguageLabel{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.dashboard{width:calc(100% - 48px);max-width:1012px;margin:20px auto 28px;display:flex;flex-direction:column;gap:12px}
+.dashboard-heading{display:flex;flex-direction:column;gap:4px}.dashboard-heading h1{font-size:28px;line-height:32px;font-weight:600;letter-spacing:0}.dashboard-heading p{font-size:14px;line-height:17px;color:#4b4b5a}
+.dashboard-heading h1:focus{outline:none}
+#dashboardContent{display:flex;flex-direction:column;gap:12px;min-width:0}
+.dashboard-section{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dashboard-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px}
+.dashboard-section-heading h2{font-size:18px;line-height:22px;font-weight:600;letter-spacing:0}
+.dashboard-text-action{display:inline-flex;align-items:center;width:fit-content;border:0;background:none;padding:0;font-size:12px;line-height:18px;font-weight:500;color:var(--green)}
+.dashboard-text-action:hover{text-decoration:underline;text-underline-offset:3px}
+.dashboard-article-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;align-items:stretch}
+.dashboard-continue-card.library-card{display:flex;flex-direction:column;gap:6px;min-height:200px;min-width:0;padding:14px;border-radius:8px;background:white;box-shadow:var(--shadow)}
+.dashboard-continue-card h3{margin:0;font-size:14px;font-weight:600;line-height:22px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.dashboard-continue-card .library-meta{display:flex;gap:8px;align-items:center;min-height:20px;margin:0;font-size:12px;line-height:18px;color:#9898a6}
+.dashboard-continue-card .dashboard-article-stage{display:block;height:auto;min-height:0;font-size:12px;line-height:18px;color:var(--green-dark);margin:0}
+.dashboard-continue-card .dashboard-article-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:54px;font-size:13px;line-height:18px;color:#4b4b5a;margin:0}
+.dashboard-continue-card .library-actions{margin-top:auto;padding-top:0;min-height:18px}
+.dashboard-explore-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;min-height:85px;padding:12px;border:1px solid var(--line);border-radius:12px;background:white}
+.dashboard-explore-card h3{font-size:14px;line-height:17px;font-weight:600;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dashboard-explore-card p{font-size:11px;line-height:13px;color:#4b4b5a;overflow-wrap:anywhere}
+.dashboard-explore-card .dashboard-text-action{margin-top:auto;line-height:15px;font-weight:600}
+.dashboard-daily-card{display:flex;flex-direction:column;gap:10px;padding:16px 24px;border:1px solid var(--line);border-radius:12px;background:white;min-width:0}
+.dashboard-daily-card .dashboard-section-heading{min-height:22px}
+.dashboard-review-badge{flex:none;padding:4px 9px;border-radius:99px;background:#e3f7eb;color:#1f7a4f;font-size:11px;line-height:13px;font-weight:600}
+[data-review-state=due] .dashboard-review-badge{background:#fff6e0;color:#996114}
+[data-review-state=in-progress] .dashboard-review-badge,[data-review-state=signed-out] .dashboard-review-badge{background:#e8f7f4;color:var(--green)}
+.dashboard-daily-body{display:flex;gap:12px;align-items:center;justify-content:space-between;min-width:0}
+.dashboard-workload{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dashboard-review-count{font-size:32px;line-height:36px;font-weight:600;color:var(--ink)}
+[data-review-state=in-progress] .dashboard-review-count{font-size:30px;line-height:34px}
+[data-review-state=caught-up] .dashboard-review-count,[data-review-state=signed-out] .dashboard-review-count{font-size:28px;line-height:32px}
+.dashboard-review-detail{font-size:12px;line-height:15px;color:#4b4b5a}
+.dashboard-review-action{flex:none}.dashboard-primary.primary{min-height:38px;padding:11px 16px;border:0;border-radius:8px;font-size:13px;line-height:16px;white-space:nowrap}
+.dashboard-loading{font-size:14px;color:var(--muted);padding:24px 0}
+#dailyReviewView h1[tabindex="-1"]:focus{outline:none}
+.daily-rating-group{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.daily-rating-group>span{font-size:12px;color:var(--muted)}.daily-rating-group>div{display:flex;gap:12px;flex-wrap:wrap}
+.daily-rating-group .daily-rating-pending{outline:2px solid var(--green);outline-offset:2px}
+.daily-save-notice{font-size:13px;line-height:20px;color:var(--muted);margin-top:12px}
+.daily-completion.done-result{width:100%;max-width:800px}.daily-completion .completion-summary{width:100%}.daily-completion .completion-actions{flex-direction:row;flex-wrap:wrap}.daily-completion .meta{margin-top:12px}
+.review-feedback-explanation{margin-top:6px;font-size:13px}
+@media(max-width:900px){.dashboard-article-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-credits{display:none}}
+@media(max-width:640px){.dashboard{width:calc(100% - 40px);margin-top:16px}.dashboard-article-grid{grid-template-columns:minmax(0,1fr)}.dashboard-daily-card{padding:16px}.dashboard-daily-body{align-items:flex-start;flex-direction:column;gap:12px}.dashboard-heading h1{font-size:26px}.dashboard-review-count{font-size:30px}.dashboard-review-action{align-self:flex-start}.dashboard-language{display:block;max-width:94px}.daily-rating-group{align-items:flex-start}.daily-rating-group>div{gap:8px}.daily-rating-group button{padding:9px 12px}.daily-completion .completion-actions{flex-direction:column;align-items:stretch}}
+@media(max-width:540px){.topbar{padding:0 12px}.toplinks{margin-left:8px;padding-left:4px}.toplinks button{font-size:12px;padding:0 8px}.account .dashboard-account-link{display:flex;font-size:12px}.dashboard-account-link span{display:none}.account{gap:0}.topbar .account a:after{content:none}.topbar .account a{font-size:12px}#dailyReviewView .quiz-actions{align-items:flex-start;gap:16px}}
+@media(max-width:380px){.brand-word{display:none}}
+
+.learning-language-dialog{width:min(420px,calc(100vw - 32px));max-height:85dvh;padding:24px;border:1px solid #e7e7ec;border-radius:16px;color:#15182b;background:#fff;overflow:auto}
+.learning-language-dialog::backdrop{background:rgba(20,24,40,.3)}
+.learning-language-dialog h2{margin:0 0 8px;font-size:20px}
+.learning-language-dialog p{color:#777889;font-size:13px;line-height:1.5}
+.learning-language-list{display:grid;gap:10px;margin:20px 0}
+.learning-language-list>div{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.learning-language-dialog .learning-language-error{color:#a83232}
+
+/* Match the Figma desktop spacing at its intended size. Short laptop windows
+   retain the established compact cards and reduce only spacing between sections. */
+@media(min-width:1000px) and (min-height:821px){
+  .dashboard{margin:42px auto 48px;gap:24px}
+  #dashboardContent{gap:24px}
+  .dashboard-section{gap:12px}
+  .dashboard-section-heading{min-height:26px}
+  .dashboard-continue-card.library-card{height:228px;min-height:228px;padding:16px;gap:8px}
+  .dashboard-continue-card h3{line-height:24px;flex-shrink:0}
+  .dashboard-continue-card .library-meta,.dashboard-continue-card .dashboard-article-stage,.dashboard-continue-card .library-actions{flex-shrink:0}
+  .dashboard-continue-card .dashboard-article-preview{line-height:20px;min-height:0;max-height:60px;flex:1}
+  .dashboard-explore-card{min-height:91px;padding:14px;gap:8px}
+  .dashboard-daily-card{padding:22px 24px;gap:14px}
+}
+@media(min-width:1000px) and (max-height:640px){
+  .dashboard{margin:8px auto;gap:6px}
+  #dashboardContent{gap:6px}
+  .dashboard-section{gap:2px}
+}

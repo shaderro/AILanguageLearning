@@ -7,7 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, Literal
 
 # 导入数据库管理器（按环境缓存单例）
 from database_system.database_manager import get_database_manager
@@ -212,6 +212,7 @@ class UserPreferencesUpdateRequest(BaseModel):
     ui_language: Optional[str] = Field(None, description="界面语言代码，如 'zh' / 'en'")
     content_language: Optional[str] = Field(None, description="当前内容语言代码，如 'zh' / 'en' / 'de'")
     languages_list: Optional[list[str]] = Field(None, description="已添加的内容语言代码列表")
+    destination: Optional[Literal['analyze-text']] = None
 
 
 class SimulateCreditsRequest(BaseModel):
@@ -226,6 +227,7 @@ class BillingSimulateResponse(BaseModel):
 
 class MagicLinkEmailRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=255, description="登录邮箱")
+    destination: str | None = Field(default=None, pattern='^analyze-text$')
 
 
 class MagicLinkVerifyRequest(BaseModel):
@@ -433,7 +435,8 @@ async def request_magic_link(
     try:
         from backend.services.magic_link_auth import create_and_send_magic_link
 
-        result = create_and_send_magic_link(session, body.email)
+        result = (create_and_send_magic_link(session, body.email, destination=body.destination)
+                  if body.destination else create_and_send_magic_link(session, body.email))
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邮箱格式无效")
     except RuntimeError as e:
@@ -732,6 +735,21 @@ async def update_user_preferences(
     try:
         updated = False
 
+        # Analyze Text uses the same preferences, with one canonical supported list.
+        # Legacy preset import creates old-format articles and belongs to the legacy app.
+        if request.destination == 'analyze-text':
+            from backend.services.learning_languages import normalize_language
+            if request.languages_list is not None:
+                request.languages_list = list(dict.fromkeys(normalize_language(code) for code in request.languages_list))
+                if not request.languages_list:
+                    raise HTTPException(422, 'Keep at least one learning language')
+            if request.content_language is not None:
+                request.content_language = normalize_language(request.content_language)
+            languages = request.languages_list if request.languages_list is not None else current_user.languages_list
+            selected = request.content_language or current_user.content_language
+            if selected and languages and selected not in languages:
+                raise HTTPException(422, 'Current language must belong to your learning languages')
+
         if request.ui_language is not None:
             current_user.ui_language = request.ui_language
             updated = True
@@ -753,7 +771,7 @@ async def update_user_preferences(
 
             # onboarding 或设置里「添加语言」时，自动为该用户导入对应语言的预置文章
             languages_list = current_user.languages_list or []
-            if languages_list:
+            if languages_list and request.destination != 'analyze-text':
                 from backend.data_managers.preset_articles import seed_presets_for_user
                 seed_presets_for_user(session, current_user.user_id, languages_list, commit=False)
 
@@ -767,6 +785,9 @@ async def update_user_preferences(
                 "languages_list": current_user.languages_list,
             },
         }
+    except HTTPException:
+        session.rollback()
+        raise
     except Exception as e:
         session.rollback()
         raise HTTPException(status_code=500, detail=f"更新偏好失败: {str(e)}")

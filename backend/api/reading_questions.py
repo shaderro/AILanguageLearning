@@ -1,5 +1,6 @@
 """Persistent article review questions; model work never holds a transaction."""
 from datetime import datetime, timedelta
+from backend.services.reading_lexical import review_point
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import or_
@@ -7,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 from database_system.business_logic.models import ReadingQuestionSet, ReadingQuestion, ArticleKnowledgePoint
 
-VERSION = 2
+VERSION = 3
 
 def normalize_review_language(value):
     languages = {'en': 'English', 'english': 'English', 'zh': 'Chinese', 'chinese': 'Chinese'}
@@ -59,14 +60,13 @@ async def generate(session, run, article, ui_language='English'):
         if row.id in saved:
             continue
         payload = row.payload
-        points.append({'id': f"{'grammar' if row.kind == 'grammar' else 'vocab'}:{row.id}",
-                       'type': row.kind, 'display_name': payload.get('vocab_body') or payload.get('display_name') or row.canonical_key,
-                       'explanation': payload.get('explanation', ''),
-                       'sentence_contexts': [e.get('sentence_body', '') for e in payload.get('examples', [])]})
+        sentences = {s['sentence_id']: s['sentence_body'] for s in (run.result_json or {}).get('sentences', [])}
+        points.append(dict(review_point(payload, sentences, row.kind == 'grammar'),
+                           id=f"{'grammar' if row.kind == 'grammar' else 'vocab'}:{row.id}"))
     session.commit()
     try:
         from backend.assistants.review_quiz_generator import ReviewQuizGenerator
-        generator = ReviewQuizGenerator(ui_language=ui_language)
+        generator = ReviewQuizGenerator(content_language=(run.result_json or {}).get('content_language') or (run.result_json or {}).get('language') or 'de', ui_language=ui_language)
         for start in range(0, len(points), 5):
             pending = points[start:start+5]
             for attempt in range(3):

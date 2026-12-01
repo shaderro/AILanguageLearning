@@ -27,7 +27,7 @@ def _find_user_by_email_ci(session: Session, email_norm: str) -> Optional[User]:
     )
 
 
-def create_and_send_magic_link(session: Session, email: str) -> Dict[str, Any]:
+def create_and_send_magic_link(session: Session, email: str, destination=None) -> Dict[str, Any]:
     """
     Replace any pending tokens for this email, insert new MagicLinkToken, send Resend email.
     Within MAGIC_LINK_RESEND_COOLDOWN_SECONDS, skips sending another email (returns retry_after_seconds).
@@ -72,7 +72,10 @@ def create_and_send_magic_link(session: Session, email: str) -> Dict[str, Any]:
     session.add(row)
     session.flush()
 
-    send_magic_login_email(to_email=email_norm, raw_magic_token=raw)
+    if destination == 'analyze-text':
+        send_magic_login_email(to_email=email_norm, raw_magic_token=raw, destination=destination)
+    else:
+        send_magic_login_email(to_email=email_norm, raw_magic_token=raw)
     return {"sent": True, "retry_after_seconds": MAGIC_LINK_RESEND_COOLDOWN_SECONDS}
 
 

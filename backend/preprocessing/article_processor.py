@@ -9,7 +9,7 @@
 import json
 import os
 from typing import Dict, Any, List, Optional
-from .sentence_processor import split_sentences
+from .sentence_processor import split_sentences, group_short_reading_sentences
 from .token_processor import split_tokens, create_token_with_id
 from .language_classification import (
     is_non_whitespace_language,
@@ -26,6 +26,7 @@ def process_article(
     text_title: str = "Article",
     language: Optional[str] = None,
     split_mode: str = "punctuation",
+    combine_short_sentences: bool = False,
 ) -> Dict[str, Any]:
     """
     处理整个文章，将raw string转换为结构化数据
@@ -58,6 +59,8 @@ def process_article(
     print("\n步骤1: 分割句子...")
     sentences_list = ([line.strip() for line in raw_text.splitlines() if line.strip()]
                       if split_mode == "line" else split_sentences(raw_text, language_code=language_code))
+    if combine_short_sentences and split_mode != 'line':
+        sentences_list = group_short_reading_sentences(raw_text, sentences_list, language_code)
     print(f"分割得到 {len(sentences_list)} 个句子")
     
     # 步骤2: 为每个句子分割tokens并创建结构化数据

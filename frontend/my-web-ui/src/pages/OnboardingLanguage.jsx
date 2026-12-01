@@ -51,6 +51,8 @@ const languageOptions = [
     countryCode: 'RU',
     nativeName: 'Русский',
   },
+  { code: 'it', countryCode: 'IT', nativeName: 'Italiano' },
+  { code: 'pt', countryCode: 'PT', nativeName: 'Português' },
 ]
 
 const OnboardingLanguage = ({ onContinue }) => {

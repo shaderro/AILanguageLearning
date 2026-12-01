@@ -47,6 +47,7 @@ class SubAssistant:
         verbose=False, 
         user_id: Optional[int] = None,
         session: Optional[Session] = None,
+        system_prompt_suffix: str = '',
         **kwargs
     ) -> dict |list[dict] | str:
         user_prompt = self.build_prompt(*args, **kwargs)
@@ -54,7 +55,7 @@ class SubAssistant:
             _log_text_preview("🧾 [SubAssistant] user prompt", user_prompt, max_len=400)
     
         messages = [
-            {"role": "system", "content": self.sys_prompt},
+            {"role": "system", "content": self.sys_prompt + system_prompt_suffix},
             {"role": "user", "content": user_prompt}
         ]
 

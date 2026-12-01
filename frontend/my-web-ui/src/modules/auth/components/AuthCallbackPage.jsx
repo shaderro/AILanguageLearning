@@ -9,7 +9,7 @@ import { markPendingWelcomeCredits } from '../../../utils/creditsUtils'
 import { markPendingOnboarding } from '../../../utils/onboardingUtils'
 import { clearMagicLinkSendState } from '../utils/magicLinkCooldown'
 
-const AuthCallbackPage = () => {
+const AuthCallbackPage = ({ returnTo = null, onboardingTo = null }) => {
   const t = useTranslate()
   const { establishSession } = useUser()
   const [phase, setPhase] = useState('loading') // loading | ok | error
@@ -38,11 +38,11 @@ const AuthCallbackPage = () => {
       try {
         const data = await authService.verifyMagicLink(token)
         await establishSession(data.user_id, data.session_token)
-        let redirectTo = '/'
+        let redirectTo = returnTo || '/'
         if (data.is_new_user) {
           markPendingWelcomeCredits(data.user_id)
           markPendingOnboarding(data.user_id)
-          redirectTo = '/?page=onboardingLanguage'
+          redirectTo = onboardingTo || '/?page=onboardingLanguage'
         }
         clearMagicLinkSendState()
         setPhase('ok')
@@ -56,7 +56,7 @@ const AuthCallbackPage = () => {
       }
     }
     run()
-  }, [establishSession])
+  }, [establishSession, returnTo, onboardingTo])
 
   const message = (() => {
     if (phase === 'loading') return t('正在验证登录链接…')
@@ -84,7 +84,7 @@ const AuthCallbackPage = () => {
           {message}
         </p>
         {phase === 'error' && (
-          <a href="/" className="mt-6 inline-block text-sm text-primary-600 hover:underline">
+          <a href={returnTo ? '/analyze-auth.html' : '/'} className="mt-6 inline-block text-sm text-primary-600 hover:underline">
             {t('返回首页')}
           </a>
         )}

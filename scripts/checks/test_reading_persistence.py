@@ -77,6 +77,22 @@ class ReadingPersistenceTest(unittest.TestCase):
         self.assertEqual(catalog[0]['payload']['vocab_body'], 'Welt')
         self.assertEqual(knowledge_points(user=self.b, session=self.db)['knowledge_points'], [])
 
+    def test_grammar_title_metadata_survives_reload_and_catalog(self):
+        from backend.api.reading_routes import knowledge_points
+        data = self.result()
+        segments = [{'text': 'man', 'role': 'target_form'}, {'text': ' + ', 'role': 'operator'},
+                    {'text': 'Infinitiv', 'role': 'grammar_label'}]
+        data['grammar_knowledge_points'] = [{'rule_id': 88, 'display_name': 'man + Infinitiv',
+            'title_segments': segments, 'explanation': 'A pattern', 'examples': [{'sentence_id': 1}]}]
+        save_result(self.db, self.run, data)
+        self.db.expire_all()
+        restored = article_result(self.db, self.db.get(ReadingAnalysis, self.run.id), self.a.user_id)
+        self.assertEqual(restored['grammar_knowledge_points'][0]['title_segments'], segments)
+        catalog = knowledge_points(user=self.a, session=self.db)['knowledge_points']
+        grammar = next(point for point in catalog if point['kind'] == 'grammar')
+        self.assertEqual(grammar['payload']['title_segments'], segments)
+        self.assertNotIn('title_segments', restored['vocab_knowledge_points'][0])
+
     def test_request_replay_returns_saved_result_without_model_call(self):
         save_result(self.db,self.run,self.result())
         result=completed_without_io(analyze(AnalyzeRequest(text='Hallo Welt.', request_key='test'),self.a,self.db))

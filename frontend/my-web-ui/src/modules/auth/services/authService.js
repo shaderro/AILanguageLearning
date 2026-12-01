@@ -138,8 +138,8 @@ export const authService = {
   },
 
   /** 请求发送 magic link 邮件 */
-  requestMagicLink: async (email) => {
-    const response = await authApi.post('/api/auth/magic-link/request', { email })
+  requestMagicLink: async (email, destination = null) => {
+    const response = await authApi.post('/api/auth/magic-link/request', { email, ...(destination ? { destination } : {}) })
     return response.data
   },
 
@@ -163,7 +163,10 @@ export const authService = {
    * @param {{ ui_language?: string, content_language?: string, languages_list?: string[] }} preferences
    */
   updatePreferences: async (preferences) => {
-    const response = await authApi.patch('/api/auth/preferences', preferences)
+    const response = await authApi.patch('/api/auth/preferences', {
+      ...preferences,
+      ...(window.location.pathname === '/analyze-auth.html' ? { destination: 'analyze-text' } : {}),
+    })
     return response.data
   },
 

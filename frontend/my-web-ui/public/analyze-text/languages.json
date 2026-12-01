@@ -1,0 +1,13 @@
+[
+  {"code":"de","name":"German","legacy":"德文","aliases":["德语","german"]},
+  {"code":"en","name":"English","legacy":"英文","aliases":["英语","english"]},
+  {"code":"zh","name":"Chinese","legacy":"中文","aliases":["chinese"]},
+  {"code":"ja","name":"Japanese","legacy":"日语","aliases":["日文","日本語","japanese"]},
+  {"code":"fr","name":"French","legacy":"法语","aliases":["法文","french"]},
+  {"code":"es","name":"Spanish","legacy":"西班牙语","aliases":["西班牙文","spanish"]},
+  {"code":"it","name":"Italian","legacy":"意大利语","aliases":["意大利文","italian"]},
+  {"code":"pt","name":"Portuguese","legacy":"葡萄牙语","aliases":["葡萄牙文","portuguese"]},
+  {"code":"ko","name":"Korean","legacy":"韩语","aliases":["韩文","korean"]},
+  {"code":"ar","name":"Arabic","legacy":"阿拉伯语","aliases":["arabic"]},
+  {"code":"ru","name":"Russian","legacy":"俄语","aliases":["俄文","russian"]}
+]

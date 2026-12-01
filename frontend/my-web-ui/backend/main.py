@@ -544,9 +544,13 @@ async def startup_event():
                     print(f"   - {table}")
                 # 增量补表：已有库时仍创建 ORM 中新增且尚未存在的表
                 from database_system.business_logic.models import (ReadingArticle, ReadingAnalysis,
-                    ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress, ReadingQuestionSet, ReadingQuestion)
+                    ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress, ReadingQuestionSet, ReadingQuestion,
+                    ReadingArticleKey, UserReadingStudy, KnowledgeEntity, KnowledgePointEntity, KnowledgeOccurrence,
+                    UserKnowledgeState, ReviewSession, ReviewSessionItem, ReviewEvent)
                 incremental_models = (MagicLinkToken, AuthSession, ArticleSegmentTask, PaddleWebhookEvent,
-                    ReadingArticle, ReadingAnalysis, ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress, ReadingQuestionSet, ReadingQuestion)
+                    ReadingArticle, ReadingAnalysis, ArticleKnowledgePoint, ArticleKnowledgeExample, UserKnowledgeProgress, ReadingQuestionSet, ReadingQuestion,
+                    ReadingArticleKey, UserReadingStudy, KnowledgeEntity, KnowledgePointEntity, KnowledgeOccurrence,
+                    UserKnowledgeState, ReviewSession, ReviewSessionItem, ReviewEvent)
                 missing_tables = [
                     m.__table__
                     for m in incremental_models
@@ -835,6 +839,23 @@ async def _get_german_reading_user(
 
 from backend.api.reading_routes import router as reading_router
 app.include_router(reading_router)
+from backend.api.daily_review_routes import router as daily_review_router
+app.include_router(daily_review_router)
+
+
+@app.on_event('startup')
+def initialize_daily_review_entities():
+    from backend.config import ENV
+    from backend.services.review_entities import backfill_entities
+    from backend.services.review_language_migration import migrate_review_languages
+    manager = get_database_manager(ENV)
+    with manager.get_session() as migration_session:
+        migrate_review_languages(migration_session.get_bind())
+    with get_database_manager(ENV).get_session() as session:
+        count = backfill_entities(session)
+        session.commit()
+    print(f'[OK] Daily Review: indexed {count} historical knowledge points; no exposure inferred')
+
 from backend.api.reading_import_routes import router as reading_import_router
 app.include_router(reading_import_router)
 

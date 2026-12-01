@@ -1,6 +1,7 @@
 """Content extraction for the standalone reading flow; no Main Assistant UI changes."""
 import ipaddress
 import socket
+import re
 from urllib.parse import urlparse, urljoin
 
 import requests
@@ -14,6 +15,37 @@ router = APIRouter(prefix="/api/v2/german-reading/import", tags=["reading"])
 
 class UrlImport(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
+
+
+def extract_html_article(html):
+    """Prefer semantic article content, excluding structural UI rather than prose keywords."""
+    soup = BeautifulSoup(html, 'html.parser')
+    title = soup.title.get_text(' ', strip=True) if soup.title else 'Web article'
+    for item in soup(['script', 'style', 'nav', 'footer', 'aside', 'form', 'button', 'iframe', 'noscript', 'svg']):
+        item.decompose()
+    for item in list(soup.select('[hidden], [aria-hidden="true"], [role="navigation"], [role="banner"], [role="contentinfo"]')):
+        if item.parent is not None:
+            item.decompose()
+    noise = re.compile(r'(^|[-_\s])(cookie|newsletter|advertisement|advert|sidebar|breadcrumb|social|share|related|recommended|comments)([-_\s]|$)', re.I)
+    for item in list(soup.find_all(['div', 'section', 'ul', 'ol', 'header'])):
+        if item.parent is not None and noise.search(' '.join([item.get('id', ''), *item.get('class', [])])):
+            item.decompose()
+    main = soup.find('main')
+    candidates = (main or soup).find_all('article')
+    article = max(candidates, key=lambda node: len(node.get_text(' ', strip=True))) if candidates else main or soup.body or soup
+    # A site header outside the article is navigation; a heading inside it is content.
+    if article is soup.body or article is soup:
+        for item in list(article.find_all('header')):
+            item.decompose()
+    blocks = article.find_all(['p', 'h1', 'h2', 'h3', 'li', 'blockquote'])
+    # Nested <li><p> and <blockquote><p> must not duplicate their text.
+    block_tags = {'p', 'h1', 'h2', 'h3', 'li', 'blockquote'}
+    text = '\n\n'.join(node.get_text(' ', strip=True) for node in blocks
+        if not any(parent.name in block_tags for parent in node.parents) and node.get_text(strip=True))
+    if not text:
+        text = article.get_text('\n', strip=True)
+    heading = article.find('h1')
+    return {'text': text.strip(), 'title': (heading.get_text(' ', strip=True) if heading else title)[:80]}
 
 def extract_url(url):
     # Check every redirect before fetching, including DNS-resolved private hosts.
@@ -37,13 +69,7 @@ def extract_url(url):
                 if length > 2 * 1024 * 1024:
                     raise ValueError("The webpage is too large. Paste a short passage instead.")
                 chunks.append(chunk)
-        soup = BeautifulSoup(b"".join(chunks), "html.parser")
-        title = soup.title.get_text(" ", strip=True) if soup.title else "Web article"
-        for item in soup(["script", "style", "nav", "footer", "header", "aside"]):
-            item.decompose()
-        article = soup.find("article") or soup.find("main") or soup.body or soup
-        text = "\n".join(p.get_text(" ", strip=True) for p in article.find_all(["p", "h1", "h2", "h3", "li"]))
-        return {"text": text.strip(), "title": title[:80]}
+        return extract_html_article(b''.join(chunks))
     raise ValueError("Too many redirects. Paste the article text instead.")
 
 @router.post("/url")

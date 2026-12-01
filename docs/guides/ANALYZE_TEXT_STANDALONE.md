@@ -6,11 +6,27 @@ The entry uses `public/analyze-text/styles.css` for the Figma design tokens and 
 
 ## Live flow
 
-Sign in through Main Assistant on the same origin first. The independent page uses the existing `access_token` and reading APIs. Paste and TXT/MD imports run in the browser; URL/PDF extraction uses the authenticated `/api/v2/german-reading/import` endpoints. Limits are 800 words / 12,000 characters and 10 MB for PDF files. The interface only advertises formats supported by the backend.
+Sign in through the embedded Analyze Text Account page on the same origin for database persistence; it reuses the existing account and magic-link flow. The independent page uses the existing bearer token or session cookie and reading APIs. Paste and TXT/MD imports run in the browser; URL/PDF extraction uses `/api/v2/german-reading/import` endpoints. Limits are 800 words / 12,000 characters and 10 MB for PDF files. The interface only advertises formats supported by the backend.
 
-Paragraph mode uses sentence segmentation; line mode preserves nonempty source lines. Both use paragraph knowledge analysis. Preview saves mastered/learning flags, reading highlights each expression, and review excludes mastered points. Questions require explicit confirmation and manual continuation. Mistake review keeps the original score.
+Paragraph mode uses sentence segmentation; line mode preserves nonempty source lines. Both use paragraph knowledge analysis. Preview saves mastered/learning flags, reading highlights each expression, and ordinary review excludes mastered points. Selecting an answer confirms it; correct answers advance after one second, while incorrect answers show feedback and wait for continuation. Mistake review keeps the original score.
 
-The sample link (`?sample=1`) provides a clearly labeled, local three-sentence interaction walkthrough. It does not call AI or write data. Live AI analysis and question generation require authentication and configured model credentials.
+The sample link (`?sample=1`) provides a clearly labeled, local three-sentence interaction walkthrough. It does not call AI or write data. Live AI analysis and question generation require configured model credentials. Guests keep local articles; signed-in users use database-backed articles and checkpoints.
+
+## Article study persistence
+
+`database-store.js` selects the authenticated database adapter or guest local adapter. Legacy local articles, analysis snapshots, question sets and study checkpoints are imported once per source ID into their first account without new AI calls. Old article URLs are mapped to database IDs. Imports and pending writes are scoped to the account; local originals are retained as a backup.
+
+`user_reading_studies` stores one row per user/article. No row means `not_started`; `in_progress` stores a checkpoint, while terminal `completed` stores only completion metadata and clears the checkpoint. PUT `/api/v2/german-reading/articles/{id}/study` uses revisions for checkpoint writes, and completion cannot be downgraded by replay actions or delayed writes. Analysis completion and vocabulary mastery remain independent.
+
+`library-session.js` saves unfinished preview/reading/review cursors and necessary review state. Completed Start Over and Review Questions always start from the beginning and retain no replay checkpoints. `completed-reading.js` displays all sentences for finished articles and lets users select a sentence for knowledge, translation and audio. This full reading mode is used from every entry into a finished article's reader.
+
+The new table is created by the existing `Base.metadata.create_all()` startup initialization on SQLite and PostgreSQL. No existing tables or article IDs are deleted. Browser legacy IDs are explicitly mapped to server IDs during import.
+
+## Content identity at creation
+
+Fresh analysis requests first reuse an owned article with the same normalized body and content language, independently of its title, level, reading mode or UI language. Existing analyses and study states remain authoritative; reuse opens the saved session rather than resetting preview progress. NFC, line-ending and horizontal-space differences are normalized, while case, punctuation and internal line breaks remain significant.
+
+`reading_article_keys` is an additive table with a unique per-user content hash. Competing database writers converge on one article; failed analyses retry the same ID, with the request key fencing late workers. Legacy matching prefers a finished article and is indexed lazily. Browser guests use an in-flight request map, an origin-scoped Web Lock and a final storage check. Historical copies and their study data are retained; this does not perform a destructive historical merge.
 
 ## Verification
 
@@ -19,3 +35,33 @@ The sample link (`?sample=1`) provides a clearly labeled, local three-sentence i
 - Desktop layout checked at 1440 px; mobile layout checked at the browser's narrow default size.
 - JavaScript syntax, Python compilation and a line-segmentation check pass.
 - Live backend health and registration of reading import routes verified. No authenticated live AI submission was performed.
+
+## Reading quality fixes (2026-12-01)
+
+- Explanation requests use the account UI language, independently of learning
+  language. A per-call system contract covers definitions, context notes and
+  grammar occurrence explanations without mutating shared assistant prompts.
+  Existing stored explanations are not silently regenerated or translated.
+- Sentence splitting consumes terminal punctuation runs and closing quotation
+  marks together. Standalone punctuation fragments attach by exact source spans.
+  Tiny units are combined within the same original line before Analyze Text
+  annotation; poem/line mode remains unchanged. Existing stored sentence IDs are
+  not resegmented or migrated.
+- HTML extraction prefers semantic article/main content; removes structural
+  navigation, hidden blocks, newsletters and related-content wrappers; preserves
+  article headings; and avoids duplicate nested list/quotation paragraphs.
+  PDF OCR, columns and running-header cleanup remain separate work.
+- Translation uses the existing quick-translation endpoint, caches by sentence
+  and target language, and grows the current card downward. Browser checks verify
+  its top position stays unchanged.
+- Auto read is opt-in per account/guest. It reads newly selected sentences in the
+  article language, does not replay on knowledge rerenders, and cancels on exit.
+  Browser voice availability and autoplay permissions still apply; manual speech
+  remains available.
+- Dashboard matches desktop Figma dimensions at tall widths and uses compact
+  section spacing on short desktops. The full layout with two continue cards and
+  three Explore cards fits 1276x604 without clipping. Mobile remains scrollable.
+- Validation: 125 backend tests, 21 Node check groups and Vite build passed;
+  isolated browser checks cover Daily Review reveal/refresh/resume/completion/
+  next batch/random/all ratings, translation positioning and auto-read behavior.
+  No paid model request was made in this verification.

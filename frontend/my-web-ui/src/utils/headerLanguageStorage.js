@@ -1,26 +1,5 @@
-export const CONTENT_LANGUAGE_NAMES = [
-  '中文',
-  '英文',
-  '西班牙语',
-  '法语',
-  '日语',
-  '韩语',
-  '德文',
-  '阿拉伯语',
-  '俄语',
-]
-
-export const LANGUAGE_CODE_TO_NAME = {
-  zh: '中文',
-  en: '英文',
-  de: '德文',
-  es: '西班牙语',
-  fr: '法语',
-  ja: '日语',
-  ko: '韩语',
-  ar: '阿拉伯语',
-  ru: '俄语',
-}
+import { CONTENT_LANGUAGE_NAMES, LANGUAGE_CODE_TO_NAME } from './contentLanguages'
+export { CONTENT_LANGUAGE_NAMES, LANGUAGE_CODE_TO_NAME }
 
 export const languageCodesToNames = (codes) => {
   if (!Array.isArray(codes)) return []

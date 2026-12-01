@@ -117,6 +117,7 @@ import {
   languageCodesToNames,
   readStoredHeaderLanguages,
   writeStoredHeaderLanguages,
+  LANGUAGE_CODE_TO_NAME,
 } from '../../../utils/headerLanguageStorage'
 
 const ALL_LANGUAGES = CONTENT_LANGUAGE_NAMES
@@ -218,6 +219,12 @@ const ProfilePage = ({ onClose, onLogout }) => {
       try {
         const info = await authService.getCurrentUser(token)
         setUserInfo(info)
+        // The embedded account page has its own React providers. Restore server
+        // preferences before allowing the sync effect to write them back.
+        if (info.content_language && LANGUAGE_CODE_TO_NAME[info.content_language]) {
+          setSelectedLanguage(LANGUAGE_CODE_TO_NAME[info.content_language])
+        }
+        if (info.ui_language) setUiLanguage(info.ui_language)
 
         if (Array.isArray(info.languages_list) && info.languages_list.length > 0) {
           const names = languageCodesToNames(info.languages_list)
@@ -278,22 +285,9 @@ const ProfilePage = ({ onClose, onLogout }) => {
     }
   }
 
-  const getLanguageLabel = (lang) => {
-    if (uiLanguage === 'en') {
-      if (lang === '中文') return 'Chinese'
-      if (lang === '英文') return 'English'
-      if (lang === '英语') return 'English'
-      if (lang === '德文') return 'German'
-      if (lang === '德语') return 'German'
-      if (lang === '西班牙语') return 'Spanish'
-      if (lang === '法语') return 'French'
-      if (lang === '日语') return 'Japanese'
-      if (lang === '韩语') return 'Korean'
-      if (lang === '阿拉伯语') return 'Arabic'
-      if (lang === '俄语') return 'Russian'
-    }
-    return lang
-  }
+  const getLanguageLabel = (lang) => uiLanguage === 'en'
+    ? new Intl.DisplayNames(['en'], { type: 'language' }).of(languageNameToCode(lang))
+    : lang
 
   const handleSelectLanguage = (lang) => {
     setSelectedLanguage(lang)
@@ -301,6 +295,22 @@ const ProfilePage = ({ onClose, onLogout }) => {
       setChosenLanguages((prev) => [...prev, lang])
     }
     setShowLanguageMenu(false)
+  }
+
+  const closeWithSavedPreferences = async () => {
+    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current)
+    try {
+      if (preferencesInitializedRef.current && token) {
+        const payload = { ui_language: uiLanguage,
+          content_language: languageNameToCode(selectedLanguage),
+          languages_list: chosenLanguages.map(languageNameToCode) }
+        if (JSON.stringify(payload) !== lastPayloadRef.current) {
+          await authService.updatePreferences(payload)
+          lastPayloadRef.current = JSON.stringify(payload)
+        }
+      }
+      onClose()
+    } catch (error) { setError(t.fetchError) }
   }
 
   if (isLoading) {
@@ -327,7 +337,7 @@ const ProfilePage = ({ onClose, onLogout }) => {
           <div className="flex items-center justify-between">
             <h1 className="text-2xl font-bold text-gray-900">{t.title}</h1>
             <button
-              onClick={onClose}
+              onClick={closeWithSavedPreferences}
               className="text-gray-500 hover:text-gray-700 transition-colors"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -605,9 +615,9 @@ const ProfilePage = ({ onClose, onLogout }) => {
           {/* 退出登录 */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <button
-              onClick={() => {
+              onClick={async () => {
                 if (window.confirm(t.logoutConfirm)) {
-                  onLogout()
+                  await onLogout()
                   onClose()
                 }
               }}

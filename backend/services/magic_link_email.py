@@ -9,14 +9,15 @@ from resend.exceptions import ResendError
 from backend.config import FRONTEND_ORIGIN, RESEND_API_KEY, RESEND_FROM_EMAIL
 
 
-def send_magic_login_email(*, to_email: str, raw_magic_token: str) -> None:
+def send_magic_login_email(*, to_email: str, raw_magic_token: str, destination=None) -> None:
     if not RESEND_API_KEY:
         raise RuntimeError("RESEND_API_KEY is not configured")
 
     resend.api_key = RESEND_API_KEY
 
     safe_tok = quote(raw_magic_token, safe="")
-    login_url = f"{FRONTEND_ORIGIN.rstrip('/')}/auth/callback?token={safe_tok}"
+    callback = '/analyze-auth.html' if destination == 'analyze-text' else '/auth/callback'
+    login_url = f"{FRONTEND_ORIGIN.rstrip('/')}{callback}?token={safe_tok}"
 
     try:
         resend.Emails.send(

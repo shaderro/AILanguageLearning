@@ -17,7 +17,7 @@ import { getLastMagicLinkEmail, setLastMagicLinkEmail } from '../utils/magicLink
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-const MagicLinkAuthModal = ({ isOpen, onClose }) => {
+const MagicLinkAuthModal = ({ isOpen, onClose, destination = null }) => {
   const t = useTranslate()
   const { isAuthenticated } = useUser()
   const [email, setEmail] = useState('')
@@ -95,7 +95,7 @@ const MagicLinkAuthModal = ({ isOpen, onClose }) => {
 
     setIsSending(true)
     try {
-      const data = await authService.requestMagicLink(trimmed)
+      const data = await authService.requestMagicLink(trimmed, destination)
       const retryAfter = Number(data?.retry_after_seconds) || MAGIC_LINK_COOLDOWN_SECONDS
       enterSuccessPhase(trimmed, retryAfter)
     } catch (err) {

@@ -15,6 +15,16 @@ from typing import List, Optional
 # - 兼容阿拉伯问号：؟
 # - 省略号：… / ……
 CHINESE_PUNCTUATION_PATTERN = r'(……|…|[。！？!?؟｡﹖﹗])'
+CLOSING_MARKS = '\"\'“”‘’»›」』】）》）〕〗)]}'
+END_MARKS = '.!?。！？؟｡﹖﹗…'
+
+
+def _sentence_end(text, index):
+    """Keep a terminal punctuation run and its closing quotes in the same span."""
+    end = index + 1
+    while end < len(text) and text[end] in END_MARKS + CLOSING_MARKS:
+        end += 1
+    return end
 
 # 缩写白名单（这些缩写后的句号不应该切句）
 # 注意：_is_known_abbreviation 函数会将单词转为小写后比较，所以这里只需要小写形式
@@ -226,7 +236,7 @@ def _should_split_here(text: str, index: int, paren_depth: int, is_german: bool 
         return False
     
     # 2. 省略号保护
-    if _is_ellipsis(text, index):
+    if _is_ellipsis(text, index) or text[index:index+2] == '..':
         return False
     
     # 3. 数字小数点（最高优先级）
@@ -345,22 +355,17 @@ def _split_chinese_sentences(text: str) -> List[str]:
     if not text:
         return []
     
-    parts = re.split(CHINESE_PUNCTUATION_PATTERN, text)
     sentences: List[str] = []
-    buffer = ""
-    
-    for part in parts:
-        if part is None or part == "":
-            continue
-        buffer += part
-        if re.fullmatch(CHINESE_PUNCTUATION_PATTERN, part):
-            sentence = buffer.strip()
-            if sentence:
-                sentences.append(sentence)
-            buffer = ""
-    
-    # 处理最后一段没有标点的文本
-    tail = buffer.strip()
+    start = index = 0
+    while index < len(text):
+        if re.match(CHINESE_PUNCTUATION_PATTERN, text[index:]):
+            end = _sentence_end(text, index)
+            if text[start:end].strip():
+                sentences.append(text[start:end].strip())
+            start = index = end
+        else:
+            index += 1
+    tail = text[start:].strip()
     if tail:
         sentences.append(tail)
     
@@ -385,9 +390,11 @@ def _split_whitespace_sentences(text: str, is_german: bool = False) -> List[str]
     current_sentence = ""
     paren_depth = 0
     
-    for i in range(len(text)):
+    i = 0
+    while i < len(text):
         char = text[i]
         current_sentence += char
+        i += 1
         
         if char == '(':
             paren_depth += 1
@@ -397,8 +404,17 @@ def _split_whitespace_sentences(text: str, is_german: bool = False) -> List[str]
             paren_depth = max(0, paren_depth - 1)
             continue
         
-        if char in ['.', '?', '!']:
-            if _should_split_here(text, i, paren_depth, is_german=is_german):
+        if char in END_MARKS:
+            if (char != '.' and paren_depth == 0) or (char == '.' and _should_split_here(text, i-1, paren_depth, is_german=is_german)):
+                end = _sentence_end(text, i-1)
+                # A closing quote followed by an attribution/comma stays in the
+                # sentence: “Go!” she said. / „Los!“, sagte sie.
+                following = _next_non_space_char(text, end)
+                closes_quote = any(mark in CLOSING_MARKS for mark in text[i:end])
+                if closes_quote and following and (following.islower() or following in ',，、'):
+                    continue
+                current_sentence += text[i:end]
+                i = end
                 sentence = current_sentence.strip()
                 if sentence:
                     sentences.append(sentence)
@@ -413,6 +429,59 @@ def _split_whitespace_sentences(text: str, is_german: bool = False) -> List[str]
         sentences = _post_merge(sentences)
     
     return sentences
+
+
+def _source_spans(text, sentences):
+    cursor = 0
+    for sentence in sentences:
+        start = text.find(sentence, cursor)
+        if start < 0:
+            raise ValueError('Sentence is not an exact source substring')
+        end = start + len(sentence)
+        yield start, end
+        cursor = end
+
+
+def _attach_punctuation_fragments(text, sentences):
+    spans = []
+    pending = None
+    for start, end in _source_spans(text, sentences):
+        if not any(char.isalnum() for char in text[start:end]):
+            if spans:
+                spans[-1] = (spans[-1][0], end)
+            elif pending is None:
+                pending = start
+            continue
+        spans.append((pending if pending is not None else start, end))
+        pending = None
+    return [text[start:end] for start, end in spans]
+
+
+def group_short_reading_sentences(text, sentences, language_code=None):
+    """Combine tiny reading units before analysis; preserve exact source spans.
+
+    Never cross a line/paragraph or rewrite text. Line-mode poems bypass this.
+    This is a presentation-sized unit, not a claim that two sentences are one.
+    """
+    spans = list(_source_spans(text, sentences))
+    result = []
+    index = 0
+    def short(start, end):
+        words = re.findall(r'\w+', text[start:end])
+        letters = sum(char.isalnum() for char in text[start:end])
+        return letters <= (4 if language_code in ('zh', 'ja') else 18) and len(words) <= 2
+    while index < len(spans):
+        start, end = spans[index]
+        if short(start, end) and index+1 < len(spans):
+            next_start, next_end = spans[index+1]
+            if '\n' not in text[end:next_start] and next_end-start <= 180:
+                end = next_end
+                index += 1
+        elif short(start, end) and result and '\n' not in text[result[-1][1]:start] and end-result[-1][0] <= 180:
+            start = result.pop()[0]
+        result.append((start, end))
+        index += 1
+    return [text[start:end] for start, end in result]
 
 
 def split_sentences(text: str, language_code: Optional[str] = None) -> List[str]:
@@ -443,15 +512,15 @@ def split_sentences(text: str, language_code: Optional[str] = None) -> List[str]
         sentences = _split_by_newlines(text, _split_chinese_sentences)
         if language_code == "ja":
             _debug_print_ja_sentence_split(text, sentences)
-        return sentences
+        return _attach_punctuation_fragments(text, sentences)
     
     # 空格语言（英文/德语等）使用统一实现
     # 注意：即使 language_code 为 None，也会使用英文分句逻辑（包含缩写保护）
     is_german = (language_code == "de")
-    return _split_by_newlines(
+    return _attach_punctuation_fragments(text, _split_by_newlines(
         text,
         lambda chunk: _split_whitespace_sentences(chunk, is_german=is_german),
-    )
+    ))
 
 
 def _debug_print_ja_sentence_split(text: str, sentences: List[str]) -> None:
