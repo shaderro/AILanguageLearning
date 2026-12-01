@@ -43,6 +43,7 @@ for(const event of ['dragleave','drop'])$('dropzone').addEventListener(event,e=>
 async function importSource(kind){
   if(busy)return;$('sourceError').classList.add('hidden');setBusy(true);
   try{
+    if(typeof requireUploadAccount==='function')await requireUploadAccount();
     let raw='',title='';
     if(kind==='paste'){raw=$('customText').value.trim();title=$('pasteTitle').value.trim()}
     else if(kind==='file'){
@@ -61,12 +62,12 @@ async function importSource(kind){
     const analysis=startPreview();
     showView('statusView');
     await analysis;
-  }catch(e){sourceError(e.message||'Unable to import this content.')}finally{setBusy(false)}
+  }catch(e){sourceError(e.message||'Unable to import this content.');if(e.status===401&&typeof openAnalyzeAccount==='function')openAnalyzeAccount()}finally{setBusy(false)}
 }
 function resetLearning(){cardIndex=0;sentenceIndex=0;quoteIndex=0;expanded=false;translated=false;activePointOffset=0;readingExpanded=false;known.clear();points.filter(p=>p.learnStatus==='mastered').forEach(p=>known.add(p.id));seen.clear();answers={};reviewOriginalAnswers=null;learningIds=points.filter(p=>!known.has(p.id)).map(p=>p.id);reviewQuestions=[];reviewGenerationPromise=null;reviewGenerationError='';confirmedAnswers.clear();quizIndex=0;quizPhase='idle';sessionState.article=articleText;sessionState.sentences=sentences;sessionState.knowledge_points=points;sessionState.user_answers=answers;sessionState.quiz_completed=false;if(!isDemo&&savedReview?.question_status==='completed'&&savedReview.ui_language===reviewUiLanguage()){try{reviewQuestions=validateQuizQuestions(savedReview.questions,points.map(p=>p.id));sessionState.quiz_questions=reviewQuestions;reviewGenerationPromise=Promise.resolve(reviewQuestions)}catch(e){savedReview=null}}}
 async function startPreview(){
   if(busy)return;setBusy(true);$('statusActions').classList.add('hidden');$('statusSymbol').textContent='';$('statusSymbol').classList.add('loading');$('statusTitle').textContent='Analyzing your article';$('statusDescription').textContent='Identifying useful vocabulary and grammar for your level.';$('statusLabel').textContent='ANALYSIS IN PROGRESS';$('statusGuidance').textContent='Keep this page open. Your content will appear here when analysis is complete.';
-  try{const articleLanguage=contentLanguage();if(typeof ensureArticleLearningLanguage==='function')await ensureArticleLearningLanguage(articleLanguage);const signature=importedText+'|'+$('levelSelect').value+'|'+mode()+'|'+contentLanguage()+'|'+reviewUiLanguage();if(signature!==analysisRequestSignature){analysisRequestKey=null;analysisRequestSignature=signature}
+  try{if(typeof requireUploadAccount==='function')await requireUploadAccount();const articleLanguage=contentLanguage();if(typeof ensureArticleLearningLanguage==='function')await ensureArticleLearningLanguage(articleLanguage);const signature=importedText+'|'+$('levelSelect').value+'|'+mode()+'|'+contentLanguage()+'|'+reviewUiLanguage();if(signature!==analysisRequestSignature){analysisRequestKey=null;analysisRequestSignature=signature}
     const data=await readingRequest('/analyze',{method:'POST',body:JSON.stringify({text:importedText,title:importedTitle,content_language:contentLanguage(),ui_language:reviewUiLanguage(),level:$('levelSelect').value,reading_mode:mode(),request_key:analysisRequestKey||(analysisRequestKey=crypto.randomUUID())})});
     if(data.status!=='completed')throw new Error('Analysis is still processing. Open it from your library shortly.');
     if(data.reused_article&&data.text_id){analysisRequestKey=null;await openSavedArticle(data.text_id);toast('This article is already in your library. Opening your saved article.');return}

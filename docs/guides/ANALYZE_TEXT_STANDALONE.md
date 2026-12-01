@@ -65,3 +65,28 @@ Fresh analysis requests first reuse an owned article with the same normalized bo
   isolated browser checks cover Daily Review reveal/refresh/resume/completion/
   next batch/random/all ratings, translation positioning and auto-read behavior.
   No paid model request was made in this verification.
+
+
+## Daily upload policy (2026-12-01)
+
+Analyze Text deliberately has no credit integration at this stage. Signed-in
+accounts can create one new article per Beijing calendar day (UTC+08:00, midnight
+reset), shared across all learning languages. Guests can use the built-in sample;
+real analysis, file/URL imports and generated review calls require authentication.
+
+`reading_upload_days` records an account/day slot. Article creation, attempt
+ownership and reservation commit together under the existing per-user DB lock.
+Successful analysis consumes the slot in the content transaction; failures release
+it. A 15-minute stale attempt can be replaced only after fencing its old worker.
+No credit balance or ledger is changed. Retries use the same article ID; completed
+content reuse remains allowed after the quota is used. Historical articles from
+before deployment are not counted retrospectively. Slots are attributed to the
+submission day, including analyses that finish after midnight.
+
+`GET /api/v2/german-reading/upload-quota` returns remaining/status/day/timezone and
+an absolute reset timestamp. Excess new submissions return HTTP 429 with
+`code=daily_upload_limit`. Existing article access and review endpoints are not
+quota gated. Local browser imports follow the same new-article limit and replay
+idempotently; when blocked, remaining local articles stay on the device without
+blocking account initialization. Deleting an article does not restore a consumed
+slot. The additive table is created by normal backend startup.

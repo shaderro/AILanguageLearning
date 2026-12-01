@@ -213,6 +213,7 @@ showView=function(id){
   if(id!=='dailyReviewView')dailyEpoch++;
   if(id!=='knowledgeView'&&$('knowledgeDialog').open)$('knowledgeDialog').close();
   if(id==='sourceView'&&learningLanguageReady)$('contentLanguage').value=currentLearningLanguage();
+  if(id==='sourceView'&&typeof refreshUploadQuota==='function')refreshUploadQuota();
   const result=dashboardShowView(id),section=id==='homeView'||id==='dailyReviewView'?'home':id==='knowledgeView'?'knowledge':'reading';
   document.querySelectorAll('[data-main-nav]').forEach(button=>{const active=button.dataset.mainNav===section;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current')});
   if(['homeView','libraryView','knowledgeView'].includes(id))history.replaceState(null,'',location.pathname+(id==='homeView'?'':id==='libraryView'?'?view=library':'?view=knowledge'));

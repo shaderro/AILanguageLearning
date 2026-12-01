@@ -46,10 +46,14 @@ def find_owned_article(session, user_id, raw, language):
     ))[0]
 
 
-def acquire_article(session, user_id, raw, language, title, level, request_key, reading_mode='paragraph', ui_language='English'):
+def acquire_article(session, user_id, raw, language, title, level, request_key, reading_mode='paragraph', ui_language='English', enforce_daily_limit=False):
     """Claim the content key transactionally; losing workers reuse the winner."""
     digest = article_content_hash(raw, language)
     for _ in range(3):
+        if enforce_daily_limit:
+            from backend.services.review_entities import lock_user
+            lock_user(session, user_id)
+            session.expire_all()
         run = find_owned_article(session, user_id, raw, language)
         if run:
             if session.get(ReadingArticleKey, (user_id, digest)) is None:
@@ -64,17 +68,26 @@ def acquire_article(session, user_id, raw, language, title, level, request_key, 
             retryable = (run.status == 'failed' or
                          (run.status == 'processing' and run.created_at < datetime.now()-timedelta(minutes=15)))
             if retryable:
+                if enforce_daily_limit:
+                    from backend.services.reading_upload_limit import reserve_upload, bind_upload
+                    slot = reserve_upload(session, user_id)
                 claimed = session.query(ReadingAnalysis).filter_by(id=run.id, request_key=run.request_key, status=run.status).update(
                     dict(status='processing', request_key=request_key, created_at=datetime.now(), error_message=None,
                          result_json={'reading_mode': reading_mode, 'ui_language': ui_language}), synchronize_session=False)
                 if claimed:
                     session.get(OriginalText, run.text_id).processing_status = 'processing'
                     session.get(ReadingArticle, run.text_id).level = level
+                    if enforce_daily_limit:
+                        session.expire(run)
+                        bind_upload(session, slot, run)
                     session.commit(); session.expire_all()
                     return session.get(ReadingAnalysis, run.id), True
                 session.rollback()
                 continue
             return run, False
+        if enforce_daily_limit:
+            from backend.services.reading_upload_limit import reserve_upload, bind_upload
+            slot = reserve_upload(session, user_id)
         text = OriginalText(user_id=user_id, text_title=title, language=language_code(language), processing_status='processing')
         session.add(text)
         try:
@@ -85,6 +98,9 @@ def acquire_article(session, user_id, raw, language, title, level, request_key, 
                                   result_json={'reading_mode': reading_mode, 'ui_language': ui_language})
             session.add(run)
             session.add(ReadingArticleKey(user_id=user_id, content_hash=digest, text_id=text.text_id))
+            if enforce_daily_limit:
+                session.flush()
+                bind_upload(session, slot, run)
             session.commit()
             return run, True
         except IntegrityError:

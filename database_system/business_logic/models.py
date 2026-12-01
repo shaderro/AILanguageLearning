@@ -614,6 +614,18 @@ class ReadingAnalysis(Base):
     __table_args__ = (UniqueConstraint('user_id', 'request_key', name='uq_reading_request'),)
 
 
+class ReadingUploadDay(Base):
+    """One account-wide daily upload slot, independent of credits and languages."""
+    __tablename__ = 'reading_upload_days'
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    day = Column(String(10), primary_key=True)
+    analysis_id = Column(Integer, ForeignKey('reading_analyses.id', ondelete='SET NULL'), nullable=True)
+    attempt_key = Column(String(128), nullable=True)
+    status = Column(String(16), nullable=False, default='processing')
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (CheckConstraint("status IN ('processing','completed','released')", name='ck_reading_upload_status'),)
+
+
 class ArticleKnowledgePoint(Base):
     __tablename__ = 'article_knowledge_points'
     id = Column(Integer, primary_key=True)

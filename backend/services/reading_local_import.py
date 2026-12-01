@@ -11,7 +11,7 @@ from database_system.business_logic.models import (
 )
 
 
-def import_local_article(session, user_id, source_key, article, study):
+def import_local_article(session, user_id, source_key, article, study, enforce_daily_limit=False):
     from backend.api.reading_routes import save_result, article_result
     from backend.api.reading_questions import VERSION, normalize_review_language
     raw = article.get('raw_text')
@@ -23,11 +23,18 @@ def import_local_article(session, user_id, source_key, article, study):
     if any(not isinstance(article.get(group, []), list) for group, _, _ in groups) or sum(len(article.get(g, [])) for g, _, _ in groups) > 100:
         raise HTTPException(422, 'Invalid local knowledge points')
     key = 'local-import:' + sha256(source_key.encode()).hexdigest()
+    if enforce_daily_limit:
+        from backend.services.review_entities import lock_user
+        lock_user(session, user_id)
+        session.expire_all()
     run = session.query(ReadingAnalysis).filter_by(user_id=user_id, request_key=key).first()
     if run and session.get(ReadingArticle, run.text_id).raw_text != raw:
         raise HTTPException(409, 'Local import key already belongs to another article')
     created = run is None
     if created:
+        if enforce_daily_limit:
+            from backend.services.reading_upload_limit import reserve_upload, bind_upload
+            slot = reserve_upload(session, user_id)
         text = OriginalText(user_id=user_id, text_title=str(article.get('title') or 'Reading')[:500],
                             language=language_code(article.get('content_language') or article.get('language') or 'de'))
         session.add(text); session.flush()
@@ -35,6 +42,8 @@ def import_local_article(session, user_id, source_key, article, study):
         session.flush()
         run = ReadingAnalysis(text_id=text.text_id, user_id=user_id, request_key=key)
         session.add(run); session.flush()
+        if enforce_daily_limit:
+            bind_upload(session, slot, run)
         payload = deepcopy(article)
         payload.pop('study_state', None)
         payload.pop('reviews', None); payload.pop('review', None)

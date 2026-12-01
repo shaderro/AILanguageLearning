@@ -73,14 +73,14 @@ def extract_url(url):
     raise ValueError("Too many redirects. Paste the article text instead.")
 
 @router.post("/url")
-async def import_url(payload: UrlImport):
+async def import_url(payload: UrlImport, user=Depends(get_current_user)):
     try:
         return await run_in_threadpool(extract_url, payload.url)
     except (ValueError, requests.RequestException, OSError) as error:
         raise HTTPException(422, str(error) if isinstance(error, ValueError) else "Unable to fetch this article. Paste its text instead.")
 
 @router.post("/file")
-async def import_file(file: UploadFile = File(...)):
+async def import_file(file: UploadFile = File(...), user=Depends(get_current_user)):
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(422, "Choose a PDF file.")
     content = await file.read(10 * 1024 * 1024 + 1)

@@ -1,4 +1,4 @@
-"""Persistent reading articles. No credit checks or billing calls in this workflow."""
+"""Persistent reading articles with a daily upload limit; no credit billing."""
 from copy import deepcopy
 from backend.assistants.lexical_policy import serialize_analysis_offsets, language_code
 from backend.services.reading_lexical import normalized_payload, visible_entries, effective_progress, knowledge_catalog, hydrate_source_examples
@@ -48,9 +48,16 @@ def accessible(session, text_id, user_id):
 
 def article_result(session, run, user_id):
     if run.status == "processing" and datetime.now() - run.created_at > timedelta(minutes=15):
-        run.status = "failed"
-        run.error_message = "分析超时或服务重启，请重新上传"
-        session.get(OriginalText, run.text_id).processing_status = "failed"
+        # Do not overwrite a worker that finished while this reader was waiting.
+        from backend.services.review_entities import lock_user
+        lock_user(session, run.user_id)
+        session.refresh(run)
+        if run.status == 'processing' and datetime.now()-run.created_at > timedelta(minutes=15):
+            run.status = "failed"
+            run.error_message = "分析超时或服务重启，请重新上传"
+            session.get(OriginalText, run.text_id).processing_status = "failed"
+            from backend.services.reading_upload_limit import finish_upload
+            finish_upload(session, run, False)
         session.commit()
     result = deepcopy(run.result_json or {})
     article = session.get(ReadingArticle, run.text_id)
@@ -129,6 +136,8 @@ def save_result(session, run, result, commit=True):
     run.result_json = result
     run.status = "completed"
     run.completed_at = datetime.now()
+    from backend.services.reading_upload_limit import finish_upload
+    finish_upload(session, run, True)
     session.get(OriginalText, run.text_id).processing_status = "completed"
     if commit:
         session.commit()
@@ -141,15 +150,7 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
     if not raw:
         raise HTTPException(400, "请提供文章内容")
     if user is None:
-        from backend.assistants.main_assistant_knowledge_detection import MainAssistant
-        assistant = MainAssistant()
-        assistant.set_user_context(user_id=None, session=None)
-        result = await run_in_threadpool(assistant.analyze_text, raw, payload.content_language,
-            payload.ui_language, 0, payload.title, "paragraph", learner_level=payload.level,
-            reading_split_mode="line" if payload.reading_mode == "line" else "punctuation")
-        result.update(status="completed", text_id=None, ids_are_persisted=False,
-                      title=payload.title, reading_mode=payload.reading_mode)
-        return result
+        raise HTTPException(401, 'Sign in to upload your daily article. You can try the sample without signing in.')
     existing = session.query(ReadingAnalysis).filter_by(user_id=user.user_id, request_key=payload.request_key).first()
     if existing:
         article = session.get(ReadingArticle, existing.text_id)
@@ -163,7 +164,7 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
         raise HTTPException(409, {"analysis_id": existing.id, "status": existing.status,
                                   "message": "分析处理中或已失败；重新分析请使用新的请求标识"})
     uid = user.user_id
-    run, claimed = acquire_article(session, uid, raw, payload.content_language, payload.title, payload.level, payload.request_key, payload.reading_mode, payload.ui_language)
+    run, claimed = acquire_article(session, uid, raw, payload.content_language, payload.title, payload.level, payload.request_key, payload.reading_mode, payload.ui_language, enforce_daily_limit=True)
     if not claimed:
         return dict(article_result(session, run, uid), reused_article=True)
     run_id, text_id = run.id, run.text_id
@@ -176,6 +177,9 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
                                          payload.title, "paragraph", learner_level=payload.level,
                                          reading_split_mode="line" if payload.reading_mode == "line" else "punctuation")
         result["reading_mode"] = payload.reading_mode
+        # Keep quota replacement and completion in the same lock order.
+        from backend.services.review_entities import lock_user
+        lock_user(session, uid)
         # Fence a timed-out worker before any normalized rows are inserted.
         owner = session.query(ReadingAnalysis).filter_by(id=run_id, request_key=payload.request_key, status='processing').update(
             {'status': 'processing'}, synchronize_session=False)
@@ -184,19 +188,29 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
             raise HTTPException(409, '分析任务已被重试接管，请重新打开文章')
         run = session.get(ReadingAnalysis, run_id)
         save_result(session, run, result)
-    except HTTPException:
-        raise
-    except Exception:
+    except Exception as error:
         session.rollback()
+        from backend.services.review_entities import lock_user
+        lock_user(session, uid)
         run = session.get(ReadingAnalysis, run_id)
         if run.request_key == payload.request_key and run.status == 'processing':
             run.status = "failed"
             run.error_message = "分析或保存失败，请重试"
             run.completed_at = datetime.now()
             session.get(OriginalText, text_id).processing_status = "failed"
+            from backend.services.reading_upload_limit import finish_upload
+            finish_upload(session, run, False)
             session.commit()
+        if isinstance(error, HTTPException):
+            raise
         raise HTTPException(502, "文章分析或保存失败，请重试")
     return article_result(session, run, uid)
+
+
+@router.get('/upload-quota')
+def upload_quota(user=Depends(get_current_user), session=Depends(get_db_session)):
+    from backend.services.reading_upload_limit import quota_snapshot
+    return quota_snapshot(session, user.user_id)
 
 @router.get("/articles")
 def articles(offset: int = 0, limit: int = 50, user=Depends(get_current_user), session=Depends(get_db_session), content_language: str | None = None):
@@ -322,7 +336,7 @@ class GuestReviewRequest(BaseModel):
     level: Literal['A1','A2','B1','B2','C1','C2'] = 'B1'
 
 @router.post('/guest-review')
-async def guest_review(payload: GuestReviewRequest):
+async def guest_review(payload: GuestReviewRequest, user=Depends(get_current_user)):
     from backend.assistants.review_quiz_generator import ReviewQuizGenerator
     from backend.api.reading_questions import normalize_review_language
     questions = await run_in_threadpool(ReviewQuizGenerator(content_language=language_code(payload.content_language), ui_language=normalize_review_language(payload.ui_language)).generate, payload.text, payload.points, payload.level)
@@ -350,9 +364,9 @@ def local_import(payload: LocalImportRequest, user=Depends(get_current_user), se
     from backend.services.reading_local_import import import_local_article
     user_id = user.user_id
     try:
-        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study)
+        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study, enforce_daily_limit=True)
     except IntegrityError:
         # A second tab may import the same legacy article concurrently. The unique
         # request key fences duplicate rows; replay reads the winner's transaction.
         session.rollback()
-        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study)
+        return import_local_article(session, user_id, payload.source_key, payload.article, payload.study, enforce_daily_limit=True)

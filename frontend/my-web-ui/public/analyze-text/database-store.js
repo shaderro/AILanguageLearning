@@ -71,7 +71,9 @@ async function initializeReadingAccount(){
       // A local article is attached to its first account, never to another account.
       if(record&&record.user_id!==readingDatabaseUser)continue;
       if(record){databaseAliases[article.text_id]=record.text_id;continue}
-      const imported=await databaseRequest('/local-import',{method:'POST',body:JSON.stringify({source_key:key,article,study:sessions[article.text_id]||null})});
+      let imported;
+      try{imported=await databaseRequest('/local-import',{method:'POST',body:JSON.stringify({source_key:key,article,study:sessions[article.text_id]||null})})}
+      catch(error){if(error.status===429){if(typeof toast==='function')toast('Daily upload limit reached. Remaining local articles are kept on this device.');break}throw error}
       registry[key]={user_id:readingDatabaseUser,text_id:imported.article.text_id};
       localStorage.setItem(registryKey,JSON.stringify(registry));
       databaseAliases[article.text_id]=imported.article.text_id;
