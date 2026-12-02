@@ -5,6 +5,17 @@ from backend.api.reading_questions import generate, snapshot, VERSION
 from database_system.business_logic.models import ReadingArticle, ReadingQuestionSet, ReadingQuestion
 
 class ReadingQuestionPersistenceTest(ReadingPersistenceTest):
+    def test_review_uses_approved_body_without_reintroducing_page_noise(self):
+        self._save()
+        self.run.result_json = dict(self.run.result_json, preparation={'enabled': True, 'prepared_text':'Hallo Welt.'})
+        self.article.raw_text='Navigation\nHallo Welt.\nSubscribe'
+        self.db.commit()
+        with patch.dict('sys.modules', {'backend.assistants.review_quiz_generator': MagicMock()}) as modules:
+            factory=modules['backend.assistants.review_quiz_generator'].ReviewQuizGenerator
+            factory.return_value._generate_batch.side_effect=self.questions
+            asyncio.run(generate(self.db,self.run,self.article))
+            self.assertEqual(factory.return_value._generate_batch.call_args.args[0],'Hallo Welt.')
+
     def test_languages_have_separate_question_sets(self):
         self._save()
         with patch.dict('sys.modules', {'backend.assistants.review_quiz_generator': MagicMock()}) as modules:

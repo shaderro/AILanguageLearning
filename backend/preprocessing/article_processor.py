@@ -27,6 +27,7 @@ def process_article(
     language: Optional[str] = None,
     split_mode: str = "punctuation",
     combine_short_sentences: bool = False,
+    prepared_sentences: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     处理整个文章，将raw string转换为结构化数据
@@ -57,9 +58,18 @@ def process_article(
     
     # 步骤1: 分割句子
     print("\n步骤1: 分割句子...")
-    sentences_list = ([line.strip() for line in raw_text.splitlines() if line.strip()]
-                      if split_mode == "line" else split_sentences(raw_text, language_code=language_code))
-    if combine_short_sentences and split_mode != 'line':
+    if prepared_sentences is not None:
+        cursor = 0
+        if not prepared_sentences: raise ValueError('Prepared reading units are empty')
+        for sentence in prepared_sentences:
+            start = raw_text.find(sentence, cursor) if isinstance(sentence, str) and sentence.strip() else -1
+            if start < 0: raise ValueError('Prepared reading units must match ordered original substrings')
+            cursor = start + len(sentence)
+        sentences_list = list(prepared_sentences)
+    else:
+        sentences_list = ([line.strip() for line in raw_text.splitlines() if line.strip()]
+                          if split_mode == "line" else split_sentences(raw_text, language_code=language_code))
+    if prepared_sentences is None and combine_short_sentences and split_mode != 'line':
         sentences_list = group_short_reading_sentences(raw_text, sentences_list, language_code)
     print(f"分割得到 {len(sentences_list)} 个句子")
     

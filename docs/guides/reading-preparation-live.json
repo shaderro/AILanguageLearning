@@ -1,0 +1,397 @@
+{
+  "version": 1,
+  "created_at": "2026-12-01T13:22:31.387007+00:00",
+  "cases": [
+    {
+      "name": "german_dialogue_and_chrome",
+      "language": "de",
+      "source": "Startseite | Reisen | Kontakt\nJetzt abonnieren – 20 % Rabatt!\n\nEin kurzer Ausflug\n„Komm!“, sagte Mia.\n„Ja.“\nSie nahm ihren Rucksack und ging zum Bahnhof.\nDer Zug kam pünktlich an.\n\nDatenschutz | Impressum",
+      "baseline_units": [
+        "Startseite | Reisen | Kontakt",
+        "Jetzt abonnieren – 20 % Rabatt!",
+        "Ein kurzer Ausflug",
+        "„Komm!“, sagte Mia.",
+        "„Ja.“",
+        "Sie nahm ihren Rucksack und ging zum Bahnhof.",
+        "Der Zug kam pünktlich an.",
+        "Datenschutz | Impressum"
+      ],
+      "model": "deepseek-chat",
+      "response": {
+        "language": "de",
+        "issues": [],
+        "blocks": [
+          {
+            "first": 1,
+            "last": 1,
+            "kind": "noise",
+            "reason": "navigation",
+            "confidence": 0.97
+          },
+          {
+            "first": 2,
+            "last": 2,
+            "kind": "noise",
+            "reason": "advertising",
+            "confidence": 0.97
+          },
+          {
+            "first": 3,
+            "last": 3,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "first": 4,
+            "last": 5,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.93
+          },
+          {
+            "first": 6,
+            "last": 6,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "first": 7,
+            "last": 7,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "first": 8,
+            "last": 8,
+            "kind": "noise",
+            "reason": "footer",
+            "confidence": 0.97
+          }
+        ]
+      },
+      "plan": {
+        "version": 1,
+        "offset_encoding": "unicode-codepoint",
+        "units": [
+          {
+            "start": 63,
+            "end": 81,
+            "text": "Ein kurzer Ausflug",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "start": 82,
+            "end": 107,
+            "text": "„Komm!“, sagte Mia.\n„Ja.“",
+            "reason": "reading_unit",
+            "confidence": 0.93
+          },
+          {
+            "start": 108,
+            "end": 153,
+            "text": "Sie nahm ihren Rucksack und ging zum Bahnhof.",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "start": 154,
+            "end": 179,
+            "text": "Der Zug kam pünktlich an.",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          }
+        ],
+        "excluded": [
+          {
+            "start": 0,
+            "end": 29,
+            "text": "Startseite | Reisen | Kontakt",
+            "reason": "navigation",
+            "confidence": 0.97
+          },
+          {
+            "start": 30,
+            "end": 61,
+            "text": "Jetzt abonnieren – 20 % Rabatt!",
+            "reason": "advertising",
+            "confidence": 0.97
+          },
+          {
+            "start": 181,
+            "end": 204,
+            "text": "Datenschutz | Impressum",
+            "reason": "footer",
+            "confidence": 0.97
+          }
+        ],
+        "warnings": [],
+        "detected_language": "de",
+        "candidate_count": 8,
+        "unit_count": 4,
+        "prepared_text": "Ein kurzer Ausflug\n\n„Komm!“, sagte Mia.\n„Ja.“\n\nSie nahm ihren Rucksack und ging zum Bahnhof.\n\nDer Zug kam pünktlich an."
+      },
+      "body_preserved": true,
+      "noise_removed": 3,
+      "noise_total": 3,
+      "source_preserved": true,
+      "short_units_grouped": true,
+      "passed": true
+    },
+    {
+      "name": "english_cookie_story",
+      "language": "en",
+      "source": "Home | News | Subscribe\nAccept all cookies\n\nA small decision\n“No.”\n“Why?”\n“I need more time,” Lena said.\nShe read an article about cookie notices and decided to change her website.\n\nSubscribe now for unrelated offers.\nPrivacy | Terms",
+      "baseline_units": [
+        "Home | News | Subscribe",
+        "Accept all cookies",
+        "A small decision",
+        "“No.”",
+        "“Why?”",
+        "“I need more time,” Lena said.",
+        "She read an article about cookie notices and decided to change her website.",
+        "Subscribe now for unrelated offers.",
+        "Privacy | Terms"
+      ],
+      "model": "deepseek-chat",
+      "response": {
+        "language": "en",
+        "issues": [],
+        "blocks": [
+          {
+            "first": 1,
+            "last": 2,
+            "kind": "noise",
+            "reason": "navigation",
+            "confidence": 0.95
+          },
+          {
+            "first": 3,
+            "last": 3,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.9
+          },
+          {
+            "first": 4,
+            "last": 6,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.85
+          },
+          {
+            "first": 7,
+            "last": 7,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.9
+          },
+          {
+            "first": 8,
+            "last": 9,
+            "kind": "noise",
+            "reason": "subscription",
+            "confidence": 0.9
+          }
+        ]
+      },
+      "plan": {
+        "version": 1,
+        "offset_encoding": "unicode-codepoint",
+        "units": [
+          {
+            "start": 44,
+            "end": 60,
+            "text": "A small decision",
+            "reason": "reading_unit",
+            "confidence": 0.9
+          },
+          {
+            "start": 61,
+            "end": 104,
+            "text": "“No.”\n“Why?”\n“I need more time,” Lena said.",
+            "reason": "reading_unit",
+            "confidence": 0.85
+          },
+          {
+            "start": 105,
+            "end": 180,
+            "text": "She read an article about cookie notices and decided to change her website.",
+            "reason": "reading_unit",
+            "confidence": 0.9
+          }
+        ],
+        "excluded": [
+          {
+            "start": 0,
+            "end": 42,
+            "text": "Home | News | Subscribe\nAccept all cookies",
+            "reason": "navigation",
+            "confidence": 0.95
+          },
+          {
+            "start": 182,
+            "end": 233,
+            "text": "Subscribe now for unrelated offers.\nPrivacy | Terms",
+            "reason": "subscription",
+            "confidence": 0.9
+          }
+        ],
+        "warnings": [],
+        "detected_language": "en",
+        "candidate_count": 9,
+        "unit_count": 3,
+        "prepared_text": "A small decision\n\n“No.”\n“Why?”\n“I need more time,” Lena said.\n\nShe read an article about cookie notices and decided to change her website."
+      },
+      "body_preserved": true,
+      "noise_removed": 4,
+      "noise_total": 4,
+      "source_preserved": true,
+      "short_units_grouped": true,
+      "passed": true
+    },
+    {
+      "name": "chinese_short_dialogue",
+      "language": "zh",
+      "source": "首页 | 新闻 | 登录\n订阅邮件，立享优惠！\n\n雨天的约定\n“走吗？”\n“等一下。”\n小林看了看窗外，说：“雨停了再走。”\n他正在写一篇关于网页广告的文章。\n\n隐私政策 | 联系我们",
+      "baseline_units": [
+        "首页 | 新闻 | 登录",
+        "订阅邮件，立享优惠！",
+        "雨天的约定",
+        "“走吗？”",
+        "“等一下。”",
+        "小林看了看窗外，说：“雨停了再走。”",
+        "他正在写一篇关于网页广告的文章。",
+        "隐私政策 | 联系我们"
+      ],
+      "model": "deepseek-chat",
+      "response": {
+        "language": "zh",
+        "issues": [],
+        "blocks": [
+          {
+            "first": 1,
+            "last": 1,
+            "kind": "noise",
+            "reason": "navigation",
+            "confidence": 0.97
+          },
+          {
+            "first": 2,
+            "last": 2,
+            "kind": "noise",
+            "reason": "subscription",
+            "confidence": 0.97
+          },
+          {
+            "first": 3,
+            "last": 3,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "first": 4,
+            "last": 5,
+            "kind": "body",
+            "reason": "reading_unit",
+            "confidence": 0.96
+          },
+          {
+            "first": 6,
+            "last": 6,
+            "kind": "body",
+            "reason": "body",
+            "confidence": 0.9
+          },
+          {
+            "first": 7,
+            "last": 7,
+            "kind": "body",
+            "reason": "body",
+            "confidence": 0.9
+          },
+          {
+            "first": 8,
+            "last": 8,
+            "kind": "noise",
+            "reason": "footer",
+            "confidence": 0.95
+          }
+        ]
+      },
+      "plan": {
+        "version": 1,
+        "offset_encoding": "unicode-codepoint",
+        "units": [
+          {
+            "start": 25,
+            "end": 30,
+            "text": "雨天的约定",
+            "reason": "reading_unit",
+            "confidence": 0.95
+          },
+          {
+            "start": 31,
+            "end": 43,
+            "text": "“走吗？”\n“等一下。”",
+            "reason": "reading_unit",
+            "confidence": 0.96
+          },
+          {
+            "start": 44,
+            "end": 62,
+            "text": "小林看了看窗外，说：“雨停了再走。”",
+            "reason": "body",
+            "confidence": 0.9
+          },
+          {
+            "start": 63,
+            "end": 79,
+            "text": "他正在写一篇关于网页广告的文章。",
+            "reason": "body",
+            "confidence": 0.9
+          }
+        ],
+        "excluded": [
+          {
+            "start": 0,
+            "end": 12,
+            "text": "首页 | 新闻 | 登录",
+            "reason": "navigation",
+            "confidence": 0.97
+          },
+          {
+            "start": 13,
+            "end": 23,
+            "text": "订阅邮件，立享优惠！",
+            "reason": "subscription",
+            "confidence": 0.97
+          },
+          {
+            "start": 81,
+            "end": 92,
+            "text": "隐私政策 | 联系我们",
+            "reason": "footer",
+            "confidence": 0.95
+          }
+        ],
+        "warnings": [],
+        "detected_language": "zh",
+        "candidate_count": 8,
+        "unit_count": 4,
+        "prepared_text": "雨天的约定\n\n“走吗？”\n“等一下。”\n\n小林看了看窗外，说：“雨停了再走。”\n\n他正在写一篇关于网页广告的文章。"
+      },
+      "body_preserved": true,
+      "noise_removed": 3,
+      "noise_total": 3,
+      "source_preserved": true,
+      "short_units_grouped": true,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

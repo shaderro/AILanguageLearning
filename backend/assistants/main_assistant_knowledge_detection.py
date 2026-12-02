@@ -556,6 +556,7 @@ class MainAssistant:
         analysis_mode: str = "paragraph",
         learner_level: Optional[str] = None,
         reading_split_mode: str = "punctuation",
+        prepared_sentences: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Analyze a passage and return knowledge points with deterministic highlight indices.
 
@@ -582,6 +583,7 @@ class MainAssistant:
             language=analysis_language,
             split_mode=reading_split_mode,
             combine_short_sentences=analysis_mode == 'paragraph',
+            prepared_sentences=prepared_sentences,
         )
         article["_offset_source"] = raw_text
         article["content_language"] = article.get("language_code") or analysis_language

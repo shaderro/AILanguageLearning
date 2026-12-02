@@ -53,7 +53,9 @@ async def generate(session, run, article, ui_language='English'):
     if not claimed:
         session.expire_all()
         return snapshot(session, run, ui_language)
-    raw, level = article.raw_text, article.level
+    preparation = (run.result_json or {}).get('preparation') or {}
+    raw = preparation.get('prepared_text') if preparation.get('enabled') else None
+    raw, level = raw or article.raw_text, article.level
     saved = {r.knowledge_point_id for r in session.query(ReadingQuestion).filter_by(question_set_id=batch_id)}
     points = []
     for row in session.query(ArticleKnowledgePoint).filter_by(text_id=run.text_id).order_by(ArticleKnowledgePoint.id):

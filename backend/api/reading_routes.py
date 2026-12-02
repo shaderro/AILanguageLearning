@@ -33,6 +33,8 @@ class AnalyzeRequest(BaseModel):
     reading_mode: Literal["paragraph", "line"] = "paragraph"
     title: str = Field(default="德语精读", max_length=500)
     request_key: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=128)
+    llm_check: bool = False
+    preparation_id: str | None = Field(default=None, max_length=36)
 
 class ProgressRequest(BaseModel):
     status: Literal["not_mastered", "learning", "mastered"]
@@ -151,6 +153,14 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
         raise HTTPException(400, "请提供文章内容")
     if user is None:
         raise HTTPException(401, 'Sign in to upload your daily article. You can try the sample without signing in.')
+    plan = None
+    if payload.llm_check:
+        from backend.services.reading_preparation import approved_preparation
+        if not payload.preparation_id:
+            raise HTTPException(422, 'Run AI text check and confirm its preview before analysis.')
+        plan = approved_preparation(session, user.user_id, raw, payload.content_language, payload.reading_mode, payload.preparation_id)
+    elif payload.preparation_id:
+        raise HTTPException(422, 'AI text check is off. Remove the previous check result before submitting.')
     existing = session.query(ReadingAnalysis).filter_by(user_id=user.user_id, request_key=payload.request_key).first()
     if existing:
         article = session.get(ReadingArticle, existing.text_id)
@@ -173,9 +183,12 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
         from backend.assistants.main_assistant_knowledge_detection import MainAssistant
         assistant = MainAssistant()
         assistant.set_user_context(user_id=None, session=None)  # explicitly disable legacy billing
+        preparation_options = {'prepared_sentences': [u['text'] for u in plan['units']]} if plan else {}
         result = await run_in_threadpool(assistant.analyze_text, raw, payload.content_language, payload.ui_language, text_id,
                                          payload.title, "paragraph", learner_level=payload.level,
-                                         reading_split_mode="line" if payload.reading_mode == "line" else "punctuation")
+                                         reading_split_mode="line" if payload.reading_mode == "line" else "punctuation", **preparation_options)
+        result['preparation'] = dict(enabled=bool(plan), status='checked' if plan else 'disabled',
+            preparation_id=payload.preparation_id, **(deepcopy(plan) if plan else {}))
         result["reading_mode"] = payload.reading_mode
         # Keep quota replacement and completion in the same lock order.
         from backend.services.review_entities import lock_user
@@ -211,6 +224,47 @@ async def analyze(payload: AnalyzeRequest, user=Depends(optional_reading_user), 
 def upload_quota(user=Depends(get_current_user), session=Depends(get_db_session)):
     from backend.services.reading_upload_limit import quota_snapshot
     return quota_snapshot(session, user.user_id)
+
+
+@router.post('/prepare')
+async def prepare_text(payload: AnalyzeRequest, user=Depends(get_current_user), session=Depends(get_db_session)):
+    from backend.services.reading_preparation import (VERSION, source_hash, preparation_candidates,
+        validate_plan, find_preparation, preparation_result)
+    from backend.services.reading_identity import find_owned_article
+    from backend.services.reading_upload_limit import quota_snapshot
+    from database_system.business_logic.models import ReadingPreparation
+    raw = payload.text.strip()
+    if not raw: raise HTTPException(422, 'Provide readable text before running AI text check.')
+    if not payload.llm_check: return dict(status='disabled')
+    existing = find_owned_article(session, user.user_id, raw, payload.content_language)
+    if existing and existing.status == 'completed':
+        return dict(status='reused', text_id=existing.text_id)
+    quota = quota_snapshot(session, user.user_id)
+    if not quota['remaining']:
+        raise HTTPException(429, dict(code='daily_upload_limit', message='Your daily article slot is already in use.', **quota))
+    cached = find_preparation(session, user.user_id, raw, payload.content_language, payload.reading_mode)
+    if cached: return preparation_result(cached)
+    uid = user.user_id
+    session.commit()  # No DB transaction or upload slot held while the user reviews a proposal.
+    try:
+        from backend.assistants.reading_preparation import ReadingPreparationAssistant
+        candidates = preparation_candidates(raw, language_code(payload.content_language), payload.reading_mode)
+        response = await run_in_threadpool(ReadingPreparationAssistant().run, candidates=candidates,
+            language=language_code(payload.content_language), reading_mode=payload.reading_mode,
+            user_id=None, session=None)
+        plan = validate_plan(raw, candidates, response, payload.content_language, payload.reading_mode)
+    except Exception as error:
+        raise HTTPException(502, 'AI text check failed validation or could not finish. Your text is unchanged. Retry or switch AI text check off.') from error
+    row = ReadingPreparation(id=str(uuid4()), user_id=uid, source_hash=source_hash(raw),
+        language=language_code(payload.content_language), reading_mode=payload.reading_mode, version=VERSION, plan=plan)
+    session.add(row)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        row = find_preparation(session, uid, raw, payload.content_language, payload.reading_mode)
+        if row is None: raise
+    return preparation_result(row)
 
 @router.get("/articles")
 def articles(offset: int = 0, limit: int = 50, user=Depends(get_current_user), session=Depends(get_db_session), content_language: str | None = None):

@@ -41,7 +41,11 @@ Fresh analysis requests first reuse an owned article with the same normalized bo
 - Explanation requests use the account UI language, independently of learning
   language. A per-call system contract covers definitions, context notes and
   grammar occurrence explanations without mutating shared assistant prompts.
-  Existing stored explanations are not silently regenerated or translated.
+  The UI language at generation time determines the explanation language.
+  Changing UI language affects only subsequently generated explanations. Existing
+  definitions and context explanations keep their original language; reopening or
+  reuploading the same article reuses those stored explanations. Do not add
+  per-UI-language explanation regeneration or translation on language switches.
 - Sentence splitting consumes terminal punctuation runs and closing quotation
   marks together. Standalone punctuation fragments attach by exact source spans.
   Tiny units are combined within the same original line before Analyze Text
@@ -90,3 +94,37 @@ quota gated. Local browser imports follow the same new-article limit and replay
 idempotently; when blocked, remaining local articles stay on the device without
 blocking account initialization. Deleting an article does not restore a consumed
 slot. The additive table is created by normal backend startup.
+
+
+## Optional AI preparation check
+
+The source page has an unchecked-by-default `AI text check (optional)` toggle.
+Off preserves the existing program-only segmentation path (knowledge generation
+still uses AI). On calls authenticated `POST /prepare` before tokenization and
+knowledge generation. The model returns an ordered, complete candidate partition;
+the server maps IDs to exact code-point ranges and validates grouping limits.
+No replacement text from the model is used. Merges are capped at three candidates
+and 300 characters; blank paragraphs and line-mode boundaries are preserved.
+
+Noise confidence >= 0.8 becomes a *proposed* exclusion, not automatic deletion.
+Lower-confidence suggestions are retained and flagged. Every proposal is shown
+before analysis; the user chooses checked text, original text, or editing. Model
+confidence is not an accuracy guarantee. Failure pauses with the original intact.
+
+`reading_preparations` caches validated results by account/source SHA/language/
+reading mode/prompt version. The client submits only `preparation_id`; the server
+verifies its owner and source/settings. Changed source or settings cannot reuse
+old ranges. Checks neither consume daily article quota nor call credit billing;
+formal analysis still atomically acquires the daily slot. Existing article reuse
+bypasses rechecking/regeneration. The additive cache table is installed on startup.
+
+Original raw text and the audit plan (including proposed exclusions and warnings)
+persist with the analysis snapshot. Tokenization/IDs run on confirmed units;
+source anchors still address the untouched original. Article Review generation
+uses the approved body so page noise is not reintroduced. Existing explanations
+remain in their generation-time UI language.
+
+See root `ANALYZE_TEXT_PROCESS_FLOW.md`, `docs/diagrams/analyze-text-flow.svg`,
+synthetic fixtures and live model evidence under `scripts/checks/fixtures` and
+`docs/guides/reading-preparation-live*.json`. The initial model report is retained
+alongside the revised-prompt result rather than treating the first trial as a pass.

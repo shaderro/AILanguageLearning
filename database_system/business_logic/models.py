@@ -626,6 +626,19 @@ class ReadingUploadDay(Base):
     __table_args__ = (CheckConstraint("status IN ('processing','completed','released')", name='ck_reading_upload_status'),)
 
 
+class ReadingPreparation(Base):
+    __tablename__ = 'reading_preparations'
+    id = Column(String(36), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False, index=True)
+    source_hash = Column(String(64), nullable=False)
+    language = Column(String(16), nullable=False)
+    reading_mode = Column(String(16), nullable=False)
+    version = Column(Integer, nullable=False)
+    plan = Column(JSON, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+    __table_args__ = (UniqueConstraint('user_id', 'source_hash', 'language', 'reading_mode', 'version', name='uq_reading_preparation'),)
+
+
 class ArticleKnowledgePoint(Base):
     __tablename__ = 'article_knowledge_points'
     id = Column(Integer, primary_key=True)

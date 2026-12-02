@@ -1,0 +1,28 @@
+flowchart TD
+    inputText["上传或粘贴原文"] --> login{"已登录？"}
+    login -->|"否"| sample["登录后上传；游客仅体验示例"]
+    login -->|"是"| extract["提取正文并验证篇幅；保存原文"]
+    extract --> duplicate{"命中已有同文文章？"}
+    duplicate -->|"是"| reuse["复用原文章、解释和学习状态"]
+    duplicate -->|"否"| quota{"今日上传名额可用？"}
+    quota -->|"否"| blocked["提示每天一篇；已有阅读和复习仍可用"]
+    quota -->|"是"| toggle{"开启 AI text check？"}
+    toggle -->|"关闭"| program["程序分句与短句阅读分组"]
+    toggle -->|"开启"| candidates["程序生成有原文范围的候选片段"]
+    candidates --> model["LLM 建议正文、页面杂项、阅读分组和问题标签"]
+    model --> validation{"后端校验完整覆盖、顺序、范围和分组限制"}
+    validation -->|"失败"| checkError["保留原文；重试检查或关闭开关"]
+    checkError --> toggle
+    validation -->|"通过"| preview["展示保留内容和拟排除内容；等待用户选择"]
+    preview -->|"使用检查结果"| approved["绑定账号、原文、语言、阅读模式的检查记录"]
+    preview -->|"保留原文"| program
+    program --> reserve["提交分析时原子占用每日上传名额"]
+    approved --> reserve
+    reserve --> ids["确定句子 ID、token 和原文位置"]
+    ids --> analyze["整篇 AI 选知识点并生成通用解释、简单例句和锚点"]
+    analyze --> validate["校验知识点、锚点；词汇 context 价值复核；语法例句解释"]
+    validate -->|"失败"| analysisError["保留原文；释放名额；允许重试"]
+    validate -->|"成功"| save["保存原文、检查记录、分析结果；记为今日已上传"]
+    save --> study["Preview → Reading → Article Review；保存个人进度"]
+    study --> daily["实际接触知识点后进入记忆排期；到期进入 Daily Review"]
+    languageNote["解释使用生成时 UI 语言；切换 UI 语言不重生成已有解释"] -.-> analyze

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2150" viewBox="0 0 1600 2150" role="img" aria-labelledby="title desc">
+<title id="title">Analyze Text 处理流程</title><desc id="desc">可开关的 LLM 原文准备检查先于句子 ID、分词和知识点生成；排除内容须用户确认；每天一篇，不扣积分。</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#64748b"/></marker></defs>
+<style>text{font-family:"Microsoft YaHei","Segoe UI",sans-serif;fill:#1a1a2a} .edge{fill:none;stroke:#64748b;stroke-width:2;marker-end:url(#arrow)} .label{font-size:17px;fill:#526173} .node{stroke:#cbd5e1;stroke-width:1.5} .normal{fill:#fff} .decision{fill:#fff6e0;stroke:#e9ce8b} .note{fill:#e8f7f4;stroke:#a9dacf} .error{fill:#fff1f0;stroke:#ebc4bf}</style>
+<rect width="1600" height="2150" fill="#fafafa"/>
+<text x="800" y="52" text-anchor="middle" font-size="32" font-weight="600">Analyze Text：可开关的原文准备检查</text>
+<text x="800" y="89" text-anchor="middle" font-size="18">每天一篇 · 不扣积分 · 原文不改写 · 拟排除内容经用户确认</text>
+<path class="edge" d="M800.0 194 V230"/>
+<path class="edge" d="M800.0 294 V330"/>
+<path class="edge" d="M800.0 394 V430"/>
+<path class="edge" d="M800.0 494 V530"/>
+<path class="edge" d="M800.0 594 V630"/>
+<path class="edge" d="M550 262 H480"/>
+<text class="label" x="494" y="252">否</text>
+<path class="edge" d="M550 462 H480"/>
+<text class="label" x="490" y="451">命中</text>
+<path class="edge" d="M1050 562 H1120"/>
+<text class="label" x="1064" y="552">已满</text>
+<path class="edge" d="M800 694 V724 H280 V760"/>
+<text class="label" x="410" y="712">关闭</text>
+<path class="edge" d="M800 694 V724 H1320 V760"/>
+<text class="label" x="1130" y="712">开启</text>
+<path class="edge" d="M1320.0 824 V870"/>
+<path class="edge" d="M1320.0 934 V980"/>
+<path class="edge" d="M1320.0 1044 V1090"/>
+<path class="edge" d="M1320.0 1154 V1200"/>
+<path class="edge" d="M1120 1012 H1050"/>
+<text class="label" x="1068" y="1001">失败</text>
+<path class="edge" d="M800 980 V694" stroke-dasharray="6 5"/>
+<text class="label" x="812" y="920">重试 / 关闭</text>
+<path class="edge" d="M1120 1122 H800 V1200"/>
+<text class="label" x="864" y="1112">保留原文</text>
+<path class="edge" d="M480 792 H515 V1314 H800 V1330"/>
+<path class="edge" d="M800 1264 V1330"/>
+<path class="edge" d="M1320 1264 V1298 H800 V1330"/>
+<text class="label" x="1090" y="1288">使用检查结果</text>
+<path class="edge" d="M550 1362 H480"/>
+<text class="label" x="490" y="1352">已满</text>
+<path class="edge" d="M800.0 1394 V1440"/>
+<path class="edge" d="M800.0 1504 V1550"/>
+<path class="edge" d="M800.0 1614 V1660"/>
+<path class="edge" d="M800.0 1724 V1770"/>
+<path class="edge" d="M800.0 1834 V1880"/>
+<path class="edge" d="M800.0 1944 V1990"/>
+<path class="edge" d="M550 1692 H480"/>
+<text class="label" x="490" y="1682">失败</text>
+<path class="edge" d="M1120 1802 H1050" stroke-dasharray="6 5"/>
+<rect class="node normal" x="550" y="130" width="500" height="64" rx="12"/>
+<text x="800.0" y="169" text-anchor="middle" font-size="18">上传 / 粘贴原文</text>
+<rect class="node decision" x="550" y="230" width="500" height="64" rx="12"/>
+<text x="800.0" y="269" text-anchor="middle" font-size="18">已登录？</text>
+<rect class="node note" x="80" y="230" width="400" height="64" rx="12"/>
+<text x="280.0" y="255" text-anchor="middle" font-size="18">登录后上传</text>
+<text x="280.0" y="280" text-anchor="middle" font-size="18">游客仅体验示例</text>
+<rect class="node normal" x="550" y="330" width="500" height="64" rx="12"/>
+<text x="800.0" y="355" text-anchor="middle" font-size="18">提取正文、验证篇幅</text>
+<text x="800.0" y="380" text-anchor="middle" font-size="18">保存完整原文</text>
+<rect class="node decision" x="550" y="430" width="500" height="64" rx="12"/>
+<text x="800.0" y="469" text-anchor="middle" font-size="18">命中已有同文文章？</text>
+<rect class="node note" x="80" y="430" width="400" height="64" rx="12"/>
+<text x="280.0" y="455" text-anchor="middle" font-size="18">复用原文章、解释与学习状态</text>
+<text x="280.0" y="480" text-anchor="middle" font-size="18">不重生成历史解释</text>
+<rect class="node decision" x="550" y="530" width="500" height="64" rx="12"/>
+<text x="800.0" y="569" text-anchor="middle" font-size="18">今日上传名额可用？</text>
+<rect class="node note" x="1120" y="530" width="400" height="64" rx="12"/>
+<text x="1320.0" y="555" text-anchor="middle" font-size="18">每天一篇；北京时间 00:00 重置</text>
+<text x="1320.0" y="580" text-anchor="middle" font-size="18">已有阅读与复习仍可用</text>
+<rect class="node decision" x="550" y="630" width="500" height="64" rx="12"/>
+<text x="800.0" y="655" text-anchor="middle" font-size="18">开启 AI text check？</text>
+<text x="800.0" y="680" text-anchor="middle" font-size="18">默认关闭，可自行开启</text>
+<rect class="node normal" x="80" y="760" width="400" height="64" rx="12"/>
+<text x="280.0" y="785" text-anchor="middle" font-size="18">关闭：程序分句</text>
+<text x="280.0" y="810" text-anchor="middle" font-size="18">短句阅读分组</text>
+<rect class="node normal" x="1120" y="760" width="400" height="64" rx="12"/>
+<text x="1320.0" y="785" text-anchor="middle" font-size="18">开启：生成程序候选</text>
+<text x="1320.0" y="810" text-anchor="middle" font-size="18">每个候选对应原文范围</text>
+<rect class="node normal" x="1120" y="870" width="400" height="64" rx="12"/>
+<text x="1320.0" y="895" text-anchor="middle" font-size="18">LLM 建议保留 / 页面杂项</text>
+<text x="1320.0" y="920" text-anchor="middle" font-size="18">短句分组、语言和问题标签</text>
+<rect class="node decision" x="1120" y="980" width="400" height="64" rx="12"/>
+<text x="1320.0" y="1005" text-anchor="middle" font-size="18">后端校验范围、顺序和完整覆盖</text>
+<text x="1320.0" y="1030" text-anchor="middle" font-size="18">分组上限；禁止改写原文</text>
+<rect class="node error" x="550" y="980" width="500" height="64" rx="12"/>
+<text x="800.0" y="1005" text-anchor="middle" font-size="18">检查失败：保留原文</text>
+<text x="800.0" y="1030" text-anchor="middle" font-size="18">重试检查或关闭开关</text>
+<rect class="node normal" x="1120" y="1090" width="400" height="64" rx="12"/>
+<text x="1320.0" y="1115" text-anchor="middle" font-size="18">展示保留与拟排除的内容</text>
+<text x="1320.0" y="1140" text-anchor="middle" font-size="18">等待用户选择，不自动分析</text>
+<rect class="node normal" x="550" y="1200" width="500" height="64" rx="12"/>
+<text x="800.0" y="1225" text-anchor="middle" font-size="18">保留原文并分析</text>
+<text x="800.0" y="1250" text-anchor="middle" font-size="18">不应用排除或 LLM 分组</text>
+<rect class="node normal" x="1120" y="1200" width="400" height="64" rx="12"/>
+<text x="1320.0" y="1225" text-anchor="middle" font-size="18">使用检查结果并分析</text>
+<text x="1320.0" y="1250" text-anchor="middle" font-size="18">记录绑定账号、原文和模式</text>
+<rect class="node normal" x="550" y="1330" width="500" height="64" rx="12"/>
+<text x="800.0" y="1355" text-anchor="middle" font-size="18">原子占用每日上传名额</text>
+<text x="800.0" y="1380" text-anchor="middle" font-size="18">此时才开始正式分析</text>
+<rect class="node error" x="80" y="1330" width="400" height="64" rx="12"/>
+<text x="280.0" y="1355" text-anchor="middle" font-size="18">名额已被占用：明确提示</text>
+<text x="280.0" y="1380" text-anchor="middle" font-size="18">不创建第二篇文章</text>
+<rect class="node normal" x="550" y="1440" width="500" height="64" rx="12"/>
+<text x="800.0" y="1465" text-anchor="middle" font-size="18">确定阅读单元 → 句子 ID</text>
+<text x="800.0" y="1490" text-anchor="middle" font-size="18">再创建 token 和原文定位</text>
+<rect class="node normal" x="550" y="1550" width="500" height="64" rx="12"/>
+<text x="800.0" y="1575" text-anchor="middle" font-size="18">整篇 AI 选择知识点</text>
+<text x="800.0" y="1600" text-anchor="middle" font-size="18">生成通用解释、简单例句、原文锚点</text>
+<rect class="node normal" x="550" y="1660" width="500" height="64" rx="12"/>
+<text x="800.0" y="1685" text-anchor="middle" font-size="18">知识点与锚点校验</text>
+<text x="800.0" y="1710" text-anchor="middle" font-size="18">词汇 context 价值复核 / 语法例句解释</text>
+<rect class="node error" x="80" y="1660" width="400" height="64" rx="12"/>
+<text x="280.0" y="1685" text-anchor="middle" font-size="18">分析失败：保留原文</text>
+<text x="280.0" y="1710" text-anchor="middle" font-size="18">释放上传名额，允许重试</text>
+<rect class="node normal" x="550" y="1770" width="500" height="64" rx="12"/>
+<text x="800.0" y="1795" text-anchor="middle" font-size="18">保存原文、检查记录和分析结果</text>
+<text x="800.0" y="1820" text-anchor="middle" font-size="18">成功后记为今日已上传</text>
+<rect class="node note" x="1120" y="1770" width="400" height="64" rx="12"/>
+<text x="1320.0" y="1795" text-anchor="middle" font-size="18">解释使用生成时的 UI 语言</text>
+<text x="1320.0" y="1820" text-anchor="middle" font-size="18">切换 UI 语言不重生成已有解释</text>
+<rect class="node normal" x="550" y="1880" width="500" height="64" rx="12"/>
+<text x="800.0" y="1905" text-anchor="middle" font-size="18">Preview → Reading → Article Review</text>
+<text x="800.0" y="1930" text-anchor="middle" font-size="18">按账号保存阶段与学习进度</text>
+<rect class="node normal" x="550" y="1990" width="500" height="64" rx="12"/>
+<text x="800.0" y="2015" text-anchor="middle" font-size="18">实际接触知识点后进入记忆排期</text>
+<text x="800.0" y="2040" text-anchor="middle" font-size="18">到期 Daily Review；评分更新排期</text>
+<text x="800" y="2120" text-anchor="middle" font-size="16" fill="#64748b">依据根目录 workflow 与 Daily Review PRD；完整节点与规则见 ANALYZE_TEXT_PROCESS_FLOW.md</text></svg>
